@@ -2,6 +2,7 @@ package com.g4ls.prowler
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -20,6 +21,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,6 +172,49 @@ private fun RoomView(room: Room, modifier: Modifier, yaw: Float, spot: P3? = nul
             marker(at(room.router), at(room.router.copy(z = 0f)), Color.White, names.first, measure)
             marker(at(room.sensor), at(room.sensor.copy(z = 0f)), Accent, names.second, measure)
         }
+        Person(room, yaw)
+    }
+}
+
+/** A value that runs from 0 to 1 over and over, this many times a second, without a jump when the speed changes. */
+@Composable
+private fun beat(perSecond: Float): State<Float> {
+    val v = remember { mutableFloatStateOf(0.12f) }
+    val rate by rememberUpdatedState(perSecond)
+    if (LocalAnimations.current) LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) withFrameNanos { if (last != 0L) v.floatValue = (v.floatValue + rate * (it - last) / 1e9f) % 1f; last = it }
+    }
+    return v
+}
+
+/** Somebody the sensor notices: what they do, in the middle of the area where they may be. */
+@Composable
+private fun Person(room: Room, yaw: Float) {
+    val now = Link.status?.activity ?: Activity.NOBODY
+    val there by animateFloatAsState(if (now == Activity.NOBODY) 0f else 1f, tween(700), label = "there")
+    var act by remember { mutableStateOf(now) }
+    if (now != Activity.NOBODY && act != now) act = now // keeps its pose while it fades out
+    if (there <= 0.01f) return
+    val step by beat(when (act) { Activity.FAST -> 1.35f; Activity.WALK -> 0.85f; Activity.SMALL -> 0.5f; else -> 0f })
+    val breath by beat((Link.status?.breaths ?: 0).takeIf { it > 0 }?.let { it / 60f } ?: 0.25f)
+    val (spot, ring) = remember(room) { Waves.stand(room) }
+    val words = t(act.label)
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = words }) {
+        val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
+        // The ring stays on the floor of the room; beyond the walls it would promise too much
+        val around = List(60) { i -> val g = (2 * PI * i / 60).toFloat(); P3((spot.x + ring * cos(g)).coerceIn(0f, room.w), (spot.y + ring * sin(g)).coerceIn(0f, room.l), 0f) }
+        drawPath(loop(cam, around), Color.White.copy(alpha = 0.55f * there), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))))
+        val body = Figure.pose(act, step, 0.5f - 0.5f * cos((2 * PI * breath).toFloat()))
+        val facing = kotlin.math.atan2(room.sensor.y - room.router.y, room.sensor.x - room.router.x) - 1.2f // half towards the viewer, before the room is turned
+        fun on(p: P3) = at(cam, Figure.place(p, spot.x, spot.y, facing))
+        fun line(points: List<P3>, closed: Boolean) = Path().apply {
+            points.forEachIndexed { i, p -> on(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+            if (closed) close()
+        }
+        val glow = lerp(AccentText, Color.White, if (act == Activity.FAST) 0.35f else 0.1f)
+        for (l in body.skin) { val p = line(l, true); drawPath(p, Accent.copy(alpha = 0.07f * there)); drawPath(p, glow.copy(alpha = 0.42f * there), style = Stroke(0.7.dp.toPx())) }
+        for (l in body.bones) drawPath(line(l, false), Color.White.copy(alpha = 0.88f * there), style = Stroke(0.9.dp.toPx()))
     }
 }
 
@@ -286,6 +331,44 @@ private fun FrequencyView(rows: List<Tones>, center: Int, modifier: Modifier) {
     }
 }
 
+/* ---------- speed over time ---------- */
+
+/** Half a minute of how fast the echo changes, newest on the right, slow at the bottom. */
+@Composable
+private fun SpeedView(rows: List<Tones>, modifier: Modifier) {
+    val measure = rememberTextMeasurer()
+    val words = t("Speed of the movement over the last half minute")
+    val style = Num.copy(fontSize = 10.sp, color = Text2)
+    Canvas(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B0708)).semantics { contentDescription = words }) {
+        val w = size.width / 120f
+        val h = size.height / Tones.BINS
+        val newest = rows.lastOrNull()?.tick ?: 0
+        for (row in rows) {
+            val x = size.width - w * (newest - row.tick + 1)
+            if (x < -w) continue
+            for (f in 0 until Tones.BINS) {
+                val db = row.fast[f] / 6f
+                if (db < 2f) continue
+                val k = ((db - 2f) / 26f).coerceAtMost(1f)
+                val c = when {
+                    k < 0.35f -> lerp(Color(0xFF2A0D14), Accent, k / 0.35f)
+                    k < 0.70f -> lerp(Accent, Amber, (k - 0.35f) / 0.35f)
+                    else -> lerp(Amber, Color.White, (k - 0.70f) / 0.30f)
+                }
+                drawRect(c, Offset(x, size.height - h * (f + 1)), Size(w + 0.6f, h + 0.6f))
+            }
+        }
+        for (hz in listOf(4, 8, 12)) {
+            val y = size.height * (1f - hz / 16f)
+            drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, y), Offset(size.width, y), 0.6.dp.toPx())
+            drawText(measure.measure("$hz Hz  " + speed((hz * Waves.wavelength(mhz()) * 50f).roundToInt()), style), topLeft = Offset(6.dp.toPx(), y + 2.dp.toPx()))
+        }
+    }
+}
+
+/** "0,4 m/s" from centimetres a second. */
+private fun speed(cm: Int) = String.format(if (I18n.isId()) Locale.forLanguageTag("id-ID") else Locale.ENGLISH, "%.1f m/s", cm / 100f)
+
 /* ---------- the page ---------- */
 
 @Composable
@@ -301,10 +384,23 @@ fun SpaceScreen(s: UiState) {
     fun set(r: Room) { Link.room = r; spot = null }
     fun save() { Link.store.room = Link.room.text() }
 
-    SubPage("Space", onBack = { s.space = false }, sub = "Where the sensor can see") {
+    SubPage("Space", onBack = { s.space = false }, sub = "What the sensor sees, live") {
         item {
             Panel(padding = 0.dp) {
                 RoomView(room, Modifier.fillMaxWidth().height(290.dp).pointerInput(Unit) { detectHorizontalDragGestures { c, dx -> c.consume(); yaw += dx / 260f } }, yaw, spot, waves = true)
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                    val st = Link.status
+                    Text(t(when { st == null -> "No live view"; st.old -> "New firmware needed"; else -> st.activity.label }),
+                        color = if (st != null && st.activity != Activity.NOBODY) AccentText else Text1, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(when {
+                        st == null -> t("Connect to the sensor's Wi-Fi to see this.")
+                        st.old -> t("Flash the sensor again with the new flasher page. Its settings stay.")
+                        st.activity == Activity.NOBODY -> t("No movement and no breathing found")
+                        st.activity == Activity.STILL -> t("No movement, but something breathes")
+                        else -> t("Somewhere inside the ring")
+                    }, color = Text2, fontSize = 14.sp, lineHeight = 19.sp)
+                }
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Key(Accent, "Seen well")
                     Key(Amber, "May be missed")
@@ -315,14 +411,36 @@ fun SpaceScreen(s: UiState) {
         }
         item {
             Spacer(Modifier.height(8.dp))
+            val st = Link.status
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tile(t("Speed"), if (st != null && st.speed > 0) speed(st.speed) else "–", Modifier.weight(1f))
+                Tile(t("Breaths a minute"), if (st != null && st.breaths > 0) "± ${st.breaths}" else "–", Modifier.weight(1f))
+                Tile(t("Echo"), if (st != null && st.echo > 0) "${(st.echo / 10f).roundToInt()}%" else "–", Modifier.weight(1f))
+            }
+            Caption("The figure shows what somebody does, not where or who. One sensor cannot tell the place, only that it is inside the ring. Speed and breathing are estimates, not for medical use; a slow fan can look like breathing.")
+        }
+        item { Section("Speed of the movement", if (Link.spectrum.isEmpty()) null else t("live")) }
+        item {
+            Panel {
+                val rows = Link.spectrum
+                if (rows.isEmpty()) Text(t(waiting()), color = Text2, fontSize = 14.sp, lineHeight = 19.sp)
+                else {
+                    SpeedView(rows, Modifier.fillMaxWidth().height(170.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(t("The last half minute, now on the right. Higher is faster, brighter is stronger."), color = Text3, fontSize = 12.sp, lineHeight = 16.sp)
+                }
+            }
+        }
+        item { Section("Position") }
+        item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile(t("Distance"), metres(room.distance), Modifier.weight(1f))
                 Tile(t("Seen well"), "${(floor.seen * 100).roundToInt()}%", Modifier.weight(1f))
                 Tile(t("Wavelength"), "${(Waves.wavelength(mhz()) * 1000).roundToInt() / 10f} cm".let { if (I18n.isId()) it.replace('.', ',') else it }, Modifier.weight(1f))
             }
         }
-        item { Section("Position") }
         item {
+            Spacer(Modifier.height(8.dp))
             Panel {
                 val (word, good) = advice(room.distance, floor.seen)
                 Text(t(word), color = if (good) Text1 else Danger, fontSize = 15.sp, lineHeight = 20.sp)
@@ -362,12 +480,8 @@ fun SpaceScreen(s: UiState) {
         item { Section("Frequencies", if (Link.spectrum.isEmpty()) null else t("live")) }
         item {
             Panel {
-                val rows = Link.spectrum
-                if (rows.isEmpty()) Text(t(when {
-                    Link.status == null -> "Connect to the sensor's Wi-Fi to see this."
-                    Link.oldFirmware -> "This needs firmware 1.1.0. Flash the sensor again with the new flasher page. Its settings stay."
-                    else -> "Waiting for readings"
-                }), color = Text2, fontSize = 14.sp, lineHeight = 19.sp)
+                val rows = Link.spectrum.takeLast(40)
+                if (rows.isEmpty()) Text(t(waiting()), color = Text2, fontSize = 14.sp, lineHeight = 19.sp)
                 else {
                     FrequencyView(rows, mhz(), Modifier.fillMaxWidth().height(250.dp))
                     Spacer(Modifier.height(12.dp))
@@ -376,9 +490,14 @@ fun SpaceScreen(s: UiState) {
                     Text(t("Newest in front. Height is strength, bright means changing."), color = Text3, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             }
-            Caption("One sensor sees that something moves in the zone, not where in it.")
         }
     }
+}
+
+private fun waiting() = when {
+    Link.status == null -> "Connect to the sensor's Wi-Fi to see this."
+    Link.oldFirmware -> "Flash the sensor again with the new flasher page. Its settings stay."
+    else -> "Waiting for readings"
 }
 
 /** What to say about a position, and whether it is fine. */

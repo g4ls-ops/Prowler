@@ -206,7 +206,7 @@ static void panel(text_t *t)
         put(t, "🏃 Movement now%s, ", HOW[s.activity]);
         span(t, (uint32_t)s.motion_s);
         put(t, "\n");
-    } else if (s.breaths) put(t, "🪑 Someone seems to sit still, about %d breaths a minute\n", s.breaths);
+    } else if (s.breaths) put(t, "🧍 Someone seems to be there, still, about %d breaths a minute\n", s.breaths);
     else put(t, "Room is quiet\n");
     put(t, "\n");
     if (history_clock_ok()) {

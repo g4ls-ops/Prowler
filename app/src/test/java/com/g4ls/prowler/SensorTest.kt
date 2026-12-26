@@ -21,7 +21,7 @@ private class Board {
 
     fun answer(method: String, path: String, headers: Map<String, String>, body: String): Triple<Int, String, String> {
         seen += "$method $path"
-        if (path == "/api/hello") return Triple(200, """{"app":"prowler","id":"A1B2","version":"1.0.0","boot":"$boot"}""", "")
+        if (path == "/api/hello") return Triple(200, """{"app":"prowler","id":"A1B2","version":"1.0","boot":"$boot"}""", "")
         val n = headers["X-Prowler-N"].orEmpty()
         if (headers["X-Prowler-S"] != Sensor.sign(KEY, boot, method, path, n, body.toByteArray())) return Triple(401, "{}", "")
         if (n.toLong() <= last) return Triple(409, "{}", "")
@@ -50,9 +50,9 @@ private class Board {
     }
 
     companion object {
-        const val STATUS = """{"id":"A1B2","version":"1.0.0","ip":"192.168.1.20","ssid":"Home","now":1798000000,"up":90,"online":true,"sensing":true,"motion":false,
+        const val STATUS = """{"id":"A1B2","version":"1.0","ip":"192.168.1.20","ssid":"Home","now":1798000000,"up":90,"online":true,"sensing":true,"motion":false,
             "motion_s":0,"armed":true,"arm_in":12,"snooze":0,"calibrating":false,"cal_pct":100,"cal_noisy":false,"level":7,"sensitivity":5,"pps":48,"rssi":-55,"channel":6,
-            "buzzer":true,"sound":true,"summary":true,"telegram":"on","bot":"x_bot","seq":130,"ticks":360,"trace":[1,2,3]}"""
+            "buzzer":true,"sound":true,"summary":true,"telegram":"on","bot":"x_bot","seq":130,"ticks":360,"trace":[1,2,3],"activity":3,"breaths":0,"echo":120,"speed":45}"""
     }
 }
 
@@ -70,6 +70,13 @@ class SensorTest {
     @Test fun readsStatus() {
         val s = sensor.status()
         assertTrue(s.armed); assertFalse(s.guarding); assertEquals(listOf(1, 2, 3), s.trace)
+        assertEquals(Activity.WALK, s.activity); assertEquals(45, s.speed); assertFalse(s.old)
+    }
+
+    @Test fun readsTheStatusOfOlderFirmware() {
+        val j = JSONObject(Board.STATUS).apply { listOf("activity", "breaths", "echo", "speed").forEach { remove(it) } }
+        val s = Status.of(j)
+        assertTrue(s.old); assertEquals(Activity.NOBODY, s.activity)
     }
 
     @Test fun copiesAllPagesOfMovements() {

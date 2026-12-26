@@ -57,7 +57,29 @@ class SpaceTest {
         }
     }
 
+    @Test fun theFigureStandsInTheZoneAndItsRingHoldsMostOfIt() {
+        for (r in listOf(Room(), Room(8f, 6f, P3(-1.5f, 2f, 1f), P3(1f, 1f, 1f)), Room(2f, 2f, P3(1f, 1f, 2f), P3(1f, 2f, 1f)), Room(12f, 12f, P3(-2f, -2f, 1f), P3(0f, 0f, 1f)))) {
+            val (p, ring) = Waves.stand(r)
+            assertTrue("$p", p.x in 0f..r.w && p.y in 0f..r.l)
+            val f = Waves.floor(r)
+            val seen = f.echo.indices.filter { f.echo[it] >= Waves.SEES }.map { P3((it % f.cols + 0.5f) * f.cellW, (it / f.cols + 0.5f) * f.cellL, 0f) }
+            assertTrue(ring.isFinite() && ring >= 0.5f)
+            if (seen.isNotEmpty()) assertTrue(seen.count { it.to(p) <= ring + 0.01f } >= seen.size * 0.88f)
+        }
+    }
+
+    @Test fun theFigureHasTheSizeOfAPerson() {
+        for (a in Activity.entries) for (i in 0..20) {
+            val f = Figure.pose(a, i / 20f, i / 20f)
+            for (p in (f.skin + f.bones).flatten()) assertTrue("$a $i $p", p.x in -0.5f..0.5f && p.y in -1f..1f && p.z in -0.12f..1.85f)
+        }
+        val still = Figure.pose(Activity.STILL, 0f, 0f).skin.flatten()
+        assertEquals(1.73f, still.maxOf { it.z }, 0.05f); assertEquals(0f, still.minOf { it.z }, 0.08f)
+        assertEquals(P3(1f, 2f + Figure.SIZE, 0f).y, Figure.place(P3(0f, 1f, 0f), 1f, 2f, (Math.PI / 2).toFloat()).y, 1e-4f)
+    }
+
     @Test fun readsSpectrumRows() {
+        assertEquals(listOf(0, 16, 255), Tones.bytes("0010ff", 3).toList())
         val b = Tones.bytes((0 until 53).joinToString("") { "%02x".format(it * 4) })
         assertEquals(53, b.size); assertEquals(208, b[52])
         assertEquals(2437f, Tones.mhz(2437, 26), 0f); assertEquals(2428.875f, Tones.mhz(2437, 0), 0.001f)

@@ -50,7 +50,7 @@ object Link {
 
     /** The room as drawn on the Space page. */
     var room by mutableStateOf(Room())
-    /** Ten seconds of the spectrum, oldest first; empty unless the Space page is open. */
+    /** Half a minute of the spectrum, oldest first; empty unless the Space page is open. */
     var spectrum by mutableStateOf<List<Tones>>(emptyList())
         private set
     var spectrumMhz by mutableStateOf(0)
@@ -190,7 +190,7 @@ object Link {
             val old = spectrum.takeIf { it.isEmpty() || it.last().tick <= ticks + 8 } ?: emptyList()
             try {
                 val (rows, mhz) = s.spectrum(old.lastOrNull()?.tick ?: 0)
-                spectrum = (old + rows).takeLast(40)
+                spectrum = (old + rows).takeLast(120)
                 if (mhz > 0) spectrumMhz = mhz
                 oldFirmware = false
             } catch (e: TooOld) {

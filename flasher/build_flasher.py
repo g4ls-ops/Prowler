@@ -3,7 +3,7 @@
 firmware images embedded, so it works without internet.
 
 usage: build_flasher.py --esptool bundle.js --firmware-dir out/ --out prowler-flasher.html
-       [--version 1.0.0] [--commit SHA]
+       [--version 1.0] [--commit SHA]
 
 --firmware-dir holds firmware-<variant>/prowler-<variant>-merged.bin
 (the CI artifact layout). Variants are embedded in the order below if present.

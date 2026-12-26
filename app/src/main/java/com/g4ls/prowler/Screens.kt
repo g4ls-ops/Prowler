@@ -129,7 +129,9 @@ private fun LiveCard(s: UiState, st: Status) {
     val detail = when {
         st.calibrating -> if (st.calPct == 0) t("Starting. Leave the room now.") else "${st.calPct}%, " + t("keep the room empty")
         !st.sensing && !st.motion -> t("The router is not answering the sensor")
+        st.motion && st.activity != Activity.NOBODY -> t(st.activity.label) + ", " + span(st.motionS)
         st.motion -> t("For") + " " + span(st.motionS)
+        st.activity == Activity.STILL -> t("Someone seems to be there, still")
         else -> Link.movements.firstOrNull()?.let { t("Last movement") + " " + moment(it.start) } ?: t("Nothing has moved yet")
     }
     Panel(glow = if (st.motion) Accent else null, borderColor = if (st.motion) Accent.copy(alpha = 0.5f) else Line) {

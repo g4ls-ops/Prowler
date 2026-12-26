@@ -16,7 +16,8 @@ data class Status(
     val sensing: Boolean, val motion: Boolean, val motionS: Int, val armed: Boolean, val armIn: Int, val snooze: Int,
     val calibrating: Boolean, val calPct: Int, val calNoisy: Boolean, val level: Int, val sensitivity: Int,
     val pps: Int, val rssi: Int, val channel: Int, val buzzer: Boolean, val tracking: Int, val sound: Boolean, val summary: Boolean,
-    val telegram: String, val bot: String, val seq: Long, val ticks: Long, val trace: List<Int>
+    val telegram: String, val bot: String, val seq: Long, val ticks: Long, val trace: List<Int>,
+    val activity: Activity, val breaths: Int, val echo: Int, val speed: Int, val old: Boolean
 ) {
     val guarding get() = armed && armIn == 0
 
@@ -28,7 +29,8 @@ data class Status(
                 j.getBoolean("sensing"), j.getBoolean("motion"), j.getInt("motion_s"), j.getBoolean("armed"), j.getInt("arm_in"), j.getInt("snooze"),
                 j.getBoolean("calibrating"), j.getInt("cal_pct"), j.getBoolean("cal_noisy"), j.getInt("level"), j.getInt("sensitivity"),
                 j.getInt("pps"), j.getInt("rssi"), j.getInt("channel"), j.getBoolean("buzzer"), j.optInt("tracking"), j.getBoolean("sound"), j.getBoolean("summary"),
-                j.getString("telegram"), j.getString("bot"), j.getLong("seq"), j.getLong("ticks"), List(t.length()) { t.getInt(it) }
+                j.getString("telegram"), j.getString("bot"), j.getLong("seq"), j.getLong("ticks"), List(t.length()) { t.getInt(it) },
+                Activity.of(j.optInt("activity")), j.optInt("breaths"), j.optInt("echo"), j.optInt("speed"), !j.has("activity")
             )
         }
     }
@@ -82,7 +84,7 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
     fun spectrum(since: Long): Pair<List<Tones>, Int> {
         val j = signed("GET", "/api/spectrum?since=$since", null)
         val a = j.getJSONArray("rows")
-        return List(a.length()) { a.getJSONObject(it).run { Tones(getLong("tick"), Tones.bytes(getString("amp")), Tones.bytes(getString("dev"))) } } to j.getInt("mhz")
+        return List(a.length()) { a.getJSONObject(it).run { Tones(getLong("tick"), Tones.bytes(getString("amp")), Tones.bytes(getString("dev")), if (has("fast")) Tones.bytes(getString("fast"), Tones.BINS) else IntArray(Tones.BINS)) } } to j.getInt("mhz")
     }
 
     fun command(cmd: String, vararg args: Pair<String, Int>): Status {

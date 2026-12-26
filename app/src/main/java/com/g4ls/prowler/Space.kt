@@ -83,6 +83,15 @@ object Waves {
         return Floor(cols, rows, cw, cl, FloatArray(cols * rows) { i -> echo(P3((i % cols + 0.5f) * cw, (i / cols + 0.5f) * cl, CHEST), r.router, r.sensor) })
     }
 
+    /** Where the figure stands, in the middle of the zone, and how far around it lie nine tenths of the floor that is seen well. */
+    fun stand(r: Room): Pair<P3, Float> {
+        val m = (r.router + r.sensor) * 0.5f
+        val p = P3(m.x.coerceIn(0.3f, r.w - 0.3f), m.y.coerceIn(0.3f, r.l - 0.3f), 0f)
+        val f = floor(r)
+        val far = f.echo.indices.filter { f.echo[it] >= SEES }.map { P3((it % f.cols + 0.5f) * f.cellW, (it / f.cols + 0.5f) * f.cellL, 0f).to(p) }.sorted()
+        return p to (far.getOrNull(far.size * 9 / 10) ?: 0.5f).coerceAtLeast(0.5f)
+    }
+
     /** The place along the walls that sees most of the floor, 3 to 8 metres from the router where the room allows it. */
     fun best(r: Room): P3 {
         val edge = 0.15f
@@ -123,11 +132,15 @@ class Camera(room: Room, private val yaw: Float, private val pitch: Float, priva
     }
 }
 
-/** One moment of the spectrum: strength (80 = average) and wobble (thousandths) of 53 subcarriers, lowest frequency first. */
-class Tones(val tick: Long, val amp: IntArray, val dev: IntArray) {
+/**
+ * One moment of the spectrum: strength (80 = average) and wobble (thousandths) of 53 subcarriers, lowest frequency first, and how fast
+ * the echo changes: 32 steps of half a hertz, in sixths of a decibel over the quiet room.
+ */
+class Tones(val tick: Long, val amp: IntArray, val dev: IntArray, val fast: IntArray = IntArray(BINS)) {
     companion object {
         const val COUNT = 53
+        const val BINS = 32
         fun mhz(center: Int, i: Int) = center + (i - COUNT / 2) * 0.3125f
-        fun bytes(hex: String) = IntArray(COUNT) { hex.substring(2 * it, 2 * it + 2).toInt(16) }
+        fun bytes(hex: String, n: Int = COUNT) = IntArray(n) { hex.substring(2 * it, 2 * it + 2).toInt(16) }
     }
 }
