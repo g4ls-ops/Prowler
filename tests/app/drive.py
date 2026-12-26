@@ -36,6 +36,7 @@ def find(text, wait=45):
             if text in (n.get("text"), n.get("content-desc")):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (x0 + x1) // 2, (y0 + y1) // 2
+    open(f"{OUT}/9-stuck.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
     sys.exit(f"NOT FOUND: {text}\nON SCREEN: {[n.get('text') for n in nodes() if n.get('text')]}")
 
 
@@ -43,6 +44,21 @@ def tap(text):
     x, y = find(text)
     adb("shell", "input", "tap", str(x), str(y))
     print("tapped", text, flush=True)
+
+
+def type_in(text):
+    """Letter by letter, and again if the slow emulator lost some."""
+    for _ in range(3):
+        for part in re.findall(".{1,4}", text):
+            adb("shell", "input", "text", part)
+            time.sleep(0.4)
+        time.sleep(1)
+        if text in [n.get("text") for n in nodes()]:
+            break
+        adb("shell", "input keyevent 123")
+        for _ in range(len(text) + 4):
+            adb("shell", "input keyevent 67")
+    adb("shell", "input keyevent 111")
 
 
 def shot(name):
@@ -61,10 +77,9 @@ adb("shell", "am start -W -n com.g4ls.prowler/.MainActivity")
 find("Pair the sensor", 120)
 tap("Type an address")
 tap("192.168.1.20")
-adb("shell", "input text 10.0.2.2")
+type_in("10.0.2.2")
 tap("ABCD-EFGH-JKLM-NPQR")
-adb("shell", "input text RQPNMLKJHGFEDCBA")
-adb("shell", "input keyevent 111")
+type_in("RQPNMLKJHGFEDCBA")
 tap("Pair")
 find("The key does not match this sensor")
 shot("1-wrong-key")
@@ -72,8 +87,7 @@ tap("RQPNMLKJHGFEDCBA")
 adb("shell", "input keyevent 123")
 for _ in range(16):
     adb("shell", "input keyevent 67")
-adb("shell", "input text abcd-efgh-jklm-npqr")
-adb("shell", "input keyevent 111")
+type_in("abcd-efgh-jklm-npqr")
 tap("Pair")
 find("Turn guard on")
 time.sleep(9)
