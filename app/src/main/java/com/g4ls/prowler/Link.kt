@@ -1,0 +1,241 @@
+package com.g4ls.prowler
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A sensor seen on the network. */
+data class Found(val id: String, val host: String)
+
+enum class Reach { SEARCHING, ON, AWAY, WRONG_KEY }
+
+/** The one connection to the sensor, shared by the screens, the watch service, the tile and the widget. */
+@SuppressLint("StaticFieldLeak") // holds the application context only
+object Link {
+    var status by mutableStateOf<Status?>(null)
+        private set
+    var reach by mutableStateOf(Reach.SEARCHING)
+        private set
+    /** Levels of the last minute, four a second, oldest first. */
+    var trace by mutableStateOf<List<Int>>(emptyList())
+        private set
+    var movements by mutableStateOf<List<Movement>>(emptyList())
+        private set
+
+    lateinit var store: Store
+        private set
+    private lateinit var app: Context
+    private lateinit var log: Log
+    private val mutex = Mutex()
+    private var sensor: Sensor? = null
+    private var ticks = 0L
+    private var fails = 0
+    private var searchedAt = 0L
+
+    val paired get() = store.id.isNotEmpty()
+
+    @Synchronized
+    fun init(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        store = Store(app)
+        log = Log(app)
+        Look.load(store)
+        movements = log.since(cutoff())
+    }
+
+    private fun cutoff() = System.currentTimeMillis() / 1000 - 31L * 86400
+
+    /** The Wi-Fi network, even when mobile data or a VPN is the phone's default. */
+    @Suppress("DEPRECATION")
+    private fun wifi(): Network? {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.firstOrNull {
+            val c = cm.getNetworkCapabilities(it)
+            c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    }
+
+    private fun connect(host: String, key: String): Sensor {
+        val net = wifi() ?: throw IOException("Not on Wi-Fi")
+        return Sensor(host, key) { net.openConnection(it) as HttpURLConnection }
+    }
+
+    /** Sensors that announce themselves on this Wi-Fi. */
+    fun find(): Flow<Found> = callbackFlow {
+        val nsd = app.getSystemService(NsdManager::class.java)
+        val waiting = ArrayDeque<NsdServiceInfo>()
+        var busy = false
+        fun next() {
+            val s = synchronized(waiting) { if (busy) null else waiting.removeFirstOrNull()?.also { busy = true } } ?: return
+            @Suppress("DEPRECATION") // the replacement needs Android 14
+            nsd.resolveService(s, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(i: NsdServiceInfo, code: Int) = done()
+                override fun onServiceResolved(i: NsdServiceInfo) {
+                    @Suppress("DEPRECATION") val host = i.host?.hostAddress
+                    if (host != null) trySend(Found(i.serviceName.substringAfterLast('-'), host))
+                    done()
+                }
+                private fun done() { synchronized(waiting) { busy = false }; next() }
+            })
+        }
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onServiceFound(i: NsdServiceInfo) { synchronized(waiting) { waiting.addLast(i) }; next() }
+            override fun onServiceLost(i: NsdServiceInfo) {}
+            override fun onDiscoveryStarted(type: String) {}
+            override fun onDiscoveryStopped(type: String) {}
+            override fun onStartDiscoveryFailed(type: String, code: Int) { close() }
+            override fun onStopDiscoveryFailed(type: String, code: Int) {}
+        }
+        nsd.discoverServices("_prowler._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+        awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
+    }
+
+    /** Checks address and key against the sensor and remembers them. Returns what is wrong, or null. */
+    suspend fun pair(host: String, key: String): String? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                val s = connect(host.trim(), Sensor.cleanKey(key))
+                val id = s.hello().getString("id")
+                val st = s.status() // fails when the key is wrong
+                if (store.id != id) { store.seq = 0; log.clear() }
+                store.key = Sensor.cleanKey(key)
+                store.host = host.trim()
+                store.id = id
+                sensor = s
+                took(st)
+                null
+            } catch (e: WrongKey) {
+                "The key does not match this sensor"
+            } catch (e: IOException) {
+                "No answer from this address"
+            } catch (e: org.json.JSONException) {
+                "Not a Prowler sensor"
+            } catch (e: java.security.GeneralSecurityException) {
+                "This phone could not encrypt the key"
+            }
+        }
+    }
+
+    fun forget() {
+        store.id = ""; store.host = ""; store.key = ""; store.seq = 0; store.bot = ""
+        sensor = null; status = null; trace = emptyList(); movements = emptyList()
+        log.clear()
+        reach = Reach.SEARCHING
+    }
+
+    /** Asks the sensor how things are. Returns null when it can't be reached. */
+    suspend fun poll(): Status? = talk { it.status() }
+
+    /** Sends a command; the answer is the new status. */
+    suspend fun command(cmd: String, vararg args: Pair<String, Int>): Boolean = talk { it.command(cmd, *args) } != null
+
+    suspend fun clearHistory(): Boolean {
+        if (!command("clear")) return false
+        withContext(Dispatchers.IO) { mutex.withLock { log.clear() } }
+        movements = emptyList()
+        return true
+    }
+
+    private suspend fun talk(ask: (Sensor) -> Status): Status? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!paired) return@withLock null
+            try {
+                val s = sensor ?: connect(store.host, store.key).also { sensor = it }
+                took(ask(s))
+            } catch (e: WrongKey) {
+                reach = Reach.WRONG_KEY
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) { // no Wi-Fi, no answer, or an answer that makes no sense
+                sensor = null
+                if (++fails >= 2) { reach = Reach.AWAY; status = null; trace = emptyList() }
+                search()
+                null
+            }
+        }
+    }
+
+    /** The router may have given the sensor another address. Looks at most every 20 seconds. */
+    private suspend fun search() {
+        val now = SystemClock.elapsedRealtime()
+        if (wifi() == null || (searchedAt != 0L && now - searchedAt < 20_000)) return
+        searchedAt = now
+        val hit = withTimeoutOrNull(4000) { find().firstOrNull { it.id == store.id } }
+        if (hit != null) store.host = hit.host
+    }
+
+    /** Takes in a status and copies new movements. */
+    private fun took(st: Status): Status {
+        val fresh = (st.ticks - ticks).coerceIn(0, st.trace.size.toLong()).toInt()
+        trace = if (st.ticks < ticks || fresh == st.trace.size) st.trace else (trace + st.trace.takeLast(fresh)).takeLast(240)
+        ticks = st.ticks
+        fails = 0
+        store.seen = System.currentTimeMillis()
+        if (st.bot.isNotEmpty() && st.bot != store.bot) store.bot = st.bot
+        store.armed = st.armed
+        if (st.seq < store.seq) store.seq = 0 // the sensor was reset
+        if (st.seq > store.seq) {
+            val (list, last) = sensor?.movements(store.seq) ?: (emptyList<Movement>() to store.seq)
+            log.add(list)
+            store.seq = last
+            movements = log.since(cutoff())
+        }
+        val changed = status?.let { it.armed != st.armed || it.motion != st.motion || it.seq != st.seq } ?: true
+        status = st
+        reach = Reach.ON
+        if (changed) { ProwlerWidget.refresh(app); GuardTile.refresh(app) }
+        return st
+    }
+
+    /* ---------- numbers for the screens ---------- */
+
+    fun day(back: Long): List<Movement> {
+        val zone = ZoneId.systemDefault()
+        val d = LocalDate.now(zone).minusDays(back)
+        val from = d.atStartOfDay(zone).toEpochSecond()
+        val to = d.plusDays(1).atStartOfDay(zone).toEpochSecond()
+        return movements.filter { it.start in from until to }
+    }
+
+    /** Seconds of movement in each hour of a day. */
+    fun hours(list: List<Movement>): IntArray {
+        val out = IntArray(24)
+        for (m in list) {
+            var t = m.start
+            val end = m.start + m.secs
+            while (t < end) {
+                val z = Instant.ofEpochSecond(t).atZone(ZoneId.systemDefault())
+                val stop = minOf(end, z.withMinute(0).withSecond(0).plusHours(1).toEpochSecond())
+                out[z.hour] += (stop - t).toInt()
+                if (stop <= t) break
+                t = stop
+            }
+        }
+        return out
+    }
+}

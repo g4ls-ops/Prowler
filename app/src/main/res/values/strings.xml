@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Prowler</string>
+    <string name="tile">Prowler guard</string>
+    <string name="widget_info">Guard, last movement and today\'s count</string>
+    <string name="refresh">Refresh</string>
+</resources>

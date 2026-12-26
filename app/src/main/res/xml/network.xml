@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sensor speaks plain HTTP on the home network. Requests and answers are signed (docs/API.md),
+     and Sensor.kt refuses any address outside the local network. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

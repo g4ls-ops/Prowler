@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same header and tiles as Tracer's and Watcher's widgets -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg">
+    <LinearLayout android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="14dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:id="@+id/w_eye" android:layout_width="40dp" android:layout_height="30dp" android:src="@drawable/widget_eye" android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
+                <TextView android:id="@+id/w_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Prowler" android:textSize="18sp" android:textColor="#FFFF7A86" android:fontFamily="@font/outfit_bold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+                <TextView android:id="@+id/w_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#FFA7989B" android:fontFamily="@font/geist_mono_regular" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="3dp"/>
+            </LinearLayout>
+            <TextView android:id="@+id/w_button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Guard on" android:textSize="13sp" android:textColor="#FFFFFFFF" android:fontFamily="@font/outfit_bold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:background="@drawable/widget_button" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="9dp" android:paddingBottom="9dp" />
+            <ImageView android:id="@+id/w_refresh" android:layout_width="36dp" android:layout_height="36dp" android:padding="9dp" android:src="@drawable/widget_ic_refresh" android:tint="#FFA7989B" android:contentDescription="@string/refresh" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/w_tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/w_last" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/widget_tile" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="10dp">
+                <TextView android:id="@+id/w_last_v" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textSize="17sp" android:textColor="#FFF3EDEE" android:fontFamily="@font/geist_mono_bold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+                <TextView android:id="@+id/w_last_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="last movement" android:textSize="11sp" android:textColor="#FFA7989B" android:fontFamily="@font/outfit_regular" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="4dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_today" android:layout_marginStart="8dp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/widget_tile" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="10dp">
+                <TextView android:id="@+id/w_today_v" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textSize="17sp" android:textColor="#FFF3EDEE" android:fontFamily="@font/geist_mono_bold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+                <TextView android:id="@+id/w_today_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="today" android:textSize="11sp" android:textColor="#FFA7989B" android:fontFamily="@font/outfit_regular" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="4dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_time" android:layout_marginStart="8dp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/widget_tile" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="10dp">
+                <TextView android:id="@+id/w_time_v" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textSize="17sp" android:textColor="#FFF3EDEE" android:fontFamily="@font/geist_mono_bold" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+                <TextView android:id="@+id/w_time_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="in motion" android:textSize="11sp" android:textColor="#FFA7989B" android:fontFamily="@font/outfit_regular" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

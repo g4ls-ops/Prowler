@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Prowler</string>
+    <string name="tile">Penjaga Prowler</string>
+    <string name="widget_info">Penjaga, gerakan terakhir, dan jumlah hari ini</string>
+    <string name="refresh">Segarkan</string>
+</resources>

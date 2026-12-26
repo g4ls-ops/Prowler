@@ -46,3 +46,52 @@ jobs:
         with:
           name: firmware-${{ matrix.variant }}
           path: out
+
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    env:
+      APP: Prowler
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/app.jks"
+            echo "APP_KEYSTORE=$RUNNER_TEMP/app.jks" >> "$GITHUB_ENV"
+            echo "Signing with your key"
+          else
+            echo "::warning::KEYSTORE_B64 secret not set. Using a temporary key; later builds won't install over this one."
+          fi
+      - name: Unit tests
+        run: gradle testDebugUnitTest
+      - name: Build APK
+        env:
+          APP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          APP_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: gradle assembleRelease
+      - name: Verify signature and checksum
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "$APP.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify --print-certs "$APP.apk" | tee "$APP-signature.txt"
+          sha256sum "$APP.apk" | tee "$APP.apk.sha256"
+          rm -f "$RUNNER_TEMP/app.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prowler-apk
+          path: |
+            Prowler.apk
+            Prowler.apk.sha256
+            Prowler-signature.txt

@@ -167,20 +167,6 @@ static esp_err_t get_events(httpd_req_t *r)
     return answer(r, j, nr);
 }
 
-static esp_err_t get_hours(httpd_req_t *r)
-{
-    char nr[24];
-    if (!allowed(r, "GET", "", 0, nr)) return ESP_OK;
-    static uint16_t h[HIST_HOURS];
-    uint32_t now = (uint32_t)time(NULL);
-    history_hours(now, h);
-    cJSON *j = cJSON_CreateObject();
-    cJSON_AddNumberToObject(j, "hour", now / 3600);
-    cJSON *a = cJSON_AddArrayToObject(j, "seconds");
-    for (int i = 0; i < HIST_HOURS; i++) cJSON_AddItemToArray(a, cJSON_CreateNumber(h[i]));
-    return answer(r, j, nr);
-}
-
 static int num(const cJSON *a, const char *k, int fallback)
 {
     const cJSON *v = cJSON_GetObjectItem(a, k);
@@ -233,7 +219,6 @@ void api_start(void)
         {.uri = "/api/hello", .method = HTTP_GET, .handler = get_hello},
         {.uri = "/api/status", .method = HTTP_GET, .handler = get_status},
         {.uri = "/api/events", .method = HTTP_GET, .handler = get_events},
-        {.uri = "/api/hours", .method = HTTP_GET, .handler = get_hours},
         {.uri = "/api/command", .method = HTTP_POST, .handler = post_command},
     };
     for (size_t i = 0; i < sizeof(u) / sizeof(u[0]); i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));
