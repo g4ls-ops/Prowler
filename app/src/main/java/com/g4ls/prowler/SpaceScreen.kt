@@ -361,7 +361,10 @@ private fun SpeedView(rows: List<Tones>, modifier: Modifier) {
         for (hz in listOf(4, 8, 12)) {
             val y = size.height * (1f - hz / 16f)
             drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, y), Offset(size.width, y), 0.6.dp.toPx())
-            drawText(measure.measure("$hz Hz  " + speed((hz * Waves.wavelength(mhz()) * 50f).roundToInt()), style), topLeft = Offset(6.dp.toPx(), y + 2.dp.toPx()))
+            val label = measure.measure("$hz Hz  " + speed((hz * Waves.wavelength(mhz()) * 50f).roundToInt()), style)
+            val pad = 4.dp.toPx()
+            drawRoundRect(Color(0xCC0B0708), Offset(pad, y + pad), Size(label.size.width + 2 * pad, label.size.height.toFloat()), CornerRadius(pad))
+            drawText(label, topLeft = Offset(2 * pad, y + pad))
         }
     }
 }
@@ -387,7 +390,7 @@ fun SpaceScreen(s: UiState) {
     SubPage("Space", onBack = { s.space = false }, sub = "What the sensor sees, live") {
         item {
             Panel(padding = 0.dp) {
-                RoomView(room, Modifier.fillMaxWidth().height(290.dp).pointerInput(Unit) { detectHorizontalDragGestures { c, dx -> c.consume(); yaw += dx / 260f } }, yaw, spot, waves = true)
+                RoomView(room, Modifier.fillMaxWidth().height(340.dp).pointerInput(Unit) { detectHorizontalDragGestures { c, dx -> c.consume(); yaw += dx / 260f } }, yaw, spot, waves = true)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                     val st = Link.status
                     Text(t(when { st == null -> "No live view"; st.old -> "New firmware needed"; else -> st.activity.label }),
@@ -413,7 +416,7 @@ fun SpaceScreen(s: UiState) {
             Spacer(Modifier.height(8.dp))
             val st = Link.status
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tile(t("Speed"), if (st != null && st.speed > 0) speed(st.speed) else "–", Modifier.weight(1f))
+                Tile(t("Speed"), if (st != null && st.speed > 0) "≥ " + speed(st.speed) else "–", Modifier.weight(1f))
                 Tile(t("Breaths a minute"), if (st != null && st.breaths > 0) "± ${st.breaths}" else "–", Modifier.weight(1f))
                 Tile(t("Echo"), if (st != null && st.echo > 0) "${(st.echo / 10f).roundToInt()}%" else "–", Modifier.weight(1f))
             }
