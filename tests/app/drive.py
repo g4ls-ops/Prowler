@@ -4,6 +4,7 @@ import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 OUT = sys.argv[1]
+t0 = time.time()
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -13,8 +14,8 @@ def adb(*a, raw=False):
 
 
 def nodes():
-    for _ in range(6):
-        adb("shell", "uiautomator dump /sdcard/u.xml")
+    for _ in range(3):
+        adb("shell", "rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml")
         x = adb("shell", "cat /sdcard/u.xml")
         try:
             return [n for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
@@ -45,12 +46,15 @@ def tap(text):
 
 
 def shot(name):
+    global t0
     time.sleep(1.2)
     open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
-    print("shot", name, flush=True)
+    print("shot", name, int(time.time() - t0), "s", flush=True)
 
 
-adb("shell", "settings put global window_animation_scale 0")
+# uiautomator waits for a still screen, and the eye never stops: the app holds it still when animations are off
+for k in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+    adb("shell", f"settings put global {k} 0")
 adb("shell", "settings put global hide_error_dialogs 1")  # the launcher is slow on GitHub's machines
 time.sleep(20)
 adb("shell", "am start -W -n com.g4ls.prowler/.MainActivity")

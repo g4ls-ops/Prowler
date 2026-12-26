@@ -12,6 +12,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Get the code
         env:
@@ -47,7 +48,7 @@ jobs:
           disable-animations: false
           script: |
             adb install app/build/outputs/apk/release/app-release.apk
-            python3 tests/app/drive.py shots
+            timeout 480 python3 tests/app/drive.py shots
       - if: always()
         run: |
           cat /tmp/sensor.log
