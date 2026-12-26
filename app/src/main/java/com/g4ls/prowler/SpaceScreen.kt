@@ -94,82 +94,83 @@ private fun RoomView(room: Room, modifier: Modifier, yaw: Float, spot: P3? = nul
     val names = t("Router") to t("Sensor")
     val words = t("Router to sensor") + " " + metres(room.distance) + ", " + t("sees") + " ${(floor.seen * 100).roundToInt()}%"
     Box(modifier.semantics { contentDescription = words }) {
-    // The floor changes once a second at most; only the waves above it are drawn on every frame
-    Canvas(Modifier.fillMaxSize()) {
-        val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
-        fun at(p: P3) = at(cam, p)
-        fun loop(points: List<P3>) = loop(cam, points)
-        // Floor: red where a person is seen well, amber where they may be missed
-        for (r in 0 until floor.rows) for (c in 0 until floor.cols) {
-            val e = floor.echo[r * floor.cols + c]
-            val x = c * floor.cellW
-            val y = r * floor.cellL
-            val col = when {
-                e >= Waves.SEES -> Accent.copy(alpha = ((0.10f + 0.9f * (e - Waves.SEES)).coerceAtMost(0.42f) * (0.8f + 0.9f * level)).coerceAtMost(0.8f))
-                e >= Waves.FAINT -> Amber.copy(alpha = 0.10f)
-                else -> continue
+        // The floor changes once a second at most; only the waves above it are drawn on every frame
+        Canvas(Modifier.fillMaxSize()) {
+            val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
+            fun at(p: P3) = at(cam, p)
+            fun loop(points: List<P3>) = loop(cam, points)
+            // Floor: red where a person is seen well, amber where they may be missed
+            for (r in 0 until floor.rows) for (c in 0 until floor.cols) {
+                val e = floor.echo[r * floor.cols + c]
+                val x = c * floor.cellW
+                val y = r * floor.cellL
+                val col = when {
+                    e >= Waves.SEES -> Accent.copy(alpha = ((0.10f + 0.9f * (e - Waves.SEES)).coerceAtMost(0.42f) * (0.8f + 0.9f * level)).coerceAtMost(0.8f))
+                    e >= Waves.FAINT -> Amber.copy(alpha = 0.10f)
+                    else -> continue
+                }
+                drawPath(loop(listOf(P3(x, y, 0f), P3(x + floor.cellW, y, 0f), P3(x + floor.cellW, y + floor.cellL, 0f), P3(x, y + floor.cellL, 0f))), col)
             }
-            drawPath(loop(listOf(P3(x, y, 0f), P3(x + floor.cellW, y, 0f), P3(x + floor.cellW, y + floor.cellL, 0f), P3(x, y + floor.cellL, 0f))), col)
-        }
-        val thin = 0.6.dp.toPx()
-        var m = 1f
-        while (m < room.w) { drawLine(Line, at(P3(m, 0f, 0f)), at(P3(m, room.l, 0f)), thin); m += 1f }
-        m = 1f
-        while (m < room.l) { drawLine(Line, at(P3(0f, m, 0f)), at(P3(room.w, m, 0f)), thin); m += 1f }
-        // Walls as edges
-        val corner = listOf(P3(0f, 0f, 0f), P3(room.w, 0f, 0f), P3(room.w, room.l, 0f), P3(0f, room.l, 0f))
-        val up = P3(0f, 0f, room.h)
-        val edge = Color.White.copy(alpha = 0.22f)
-        for (i in 0..3) {
-            val a = corner[i]
-            val b = corner[(i + 1) % 4]
-            drawLine(edge, at(a), at(b), 1.dp.toPx())
-            drawLine(edge.copy(alpha = 0.10f), at(a + up), at(b + up), thin)
-            drawLine(edge.copy(alpha = 0.10f), at(a), at(a + up), thin)
-        }
+            val thin = 0.6.dp.toPx()
+            var m = 1f
+            while (m < room.w) { drawLine(Line, at(P3(m, 0f, 0f)), at(P3(m, room.l, 0f)), thin); m += 1f }
+            m = 1f
+            while (m < room.l) { drawLine(Line, at(P3(0f, m, 0f)), at(P3(room.w, m, 0f)), thin); m += 1f }
+            // Walls as edges
+            val corner = listOf(P3(0f, 0f, 0f), P3(room.w, 0f, 0f), P3(room.w, room.l, 0f), P3(0f, room.l, 0f))
+            val up = P3(0f, 0f, room.h)
+            val edge = Color.White.copy(alpha = 0.22f)
+            for (i in 0..3) {
+                val a = corner[i]
+                val b = corner[(i + 1) % 4]
+                drawLine(edge, at(a), at(b), 1.dp.toPx())
+                drawLine(edge.copy(alpha = 0.10f), at(a + up), at(b + up), thin)
+                drawLine(edge.copy(alpha = 0.10f), at(a), at(a + up), thin)
+            }
 
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
-        fun at(p: P3) = at(cam, p)
-        fun loop(points: List<P3>) = loop(cam, points)
-        val d = room.distance
-        if (d > 0.3f) {
-            val u = (room.sensor - room.router) * (1f / d)
-            val v = u.cross(P3(0f, 0f, 1f)).let { if (it.length() < 0.01f) P3(1f, 0f, 0f) else it * (1f / it.length()) }
-            val w = u.cross(v)
-            val mid = (room.router + room.sensor) * 0.5f
-            fun ring(k: Float, a: Float, b: Float): List<P3> { // k from -1 to 1 along the link
-                val r = b * kotlin.math.sqrt((1f - k * k).coerceAtLeast(0f))
-                val o = mid + u * (a * k)
-                return List(20) { i -> val g = (2 * PI * i / 20).toFloat(); o + v * (r * cos(g)) + w * (r * sin(g)) }
-            }
-            // Wider zones fade out: the farther, the weaker
-            for ((n, alpha) in listOf(12 to 0.06f, 6 to 0.09f, 3 to 0.13f)) {
-                val (a, b) = Waves.zone(n, d, mhz)
-                drawPath(loop(List(40) { i -> val g = (2 * PI * i / 40).toFloat(); mid + u * (a * cos(g)) + v * (b * sin(g)) }), AccentText.copy(alpha = alpha), style = Stroke(thin))
-            }
-            val (a, b) = Waves.zone(1, d, mhz)
-            val glow = 0.16f + 0.5f * level
-            for (i in -6..6) drawPath(loop(ring(i / 6.5f, a, b)), AccentText.copy(alpha = glow * 0.8f), style = Stroke(thin))
-            for (g in 0 until 6) {
-                val turn = (PI * g / 6).toFloat()
-                val s = v * cos(turn) + w * sin(turn)
-                drawPath(loop(List(36) { i -> val q = (2 * PI * i / 36).toFloat(); mid + u * (a * cos(q)) + s * (b * sin(q)) }), Accent.copy(alpha = glow), style = Stroke(thin))
-            }
-            for (i in 0..2) {
-                val k = -1f + 2f * ((phase.value + i / 3f) % 1f)
-                drawPath(loop(ring(k, a, b)), (if (hot) Color.White else AccentText).copy(alpha = 0.75f * (1f - k * k)), style = Stroke(1.4.dp.toPx()))
-            }
-            drawLine(AccentText.copy(alpha = 0.7f), at(room.router), at(room.sensor), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
         }
-        if (spot != null) {
-            drawLine(Danger.copy(alpha = 0.6f), at(spot.copy(z = 0f)), at(spot), 1.dp.toPx())
-            drawCircle(Danger, 5.dp.toPx(), at(spot), style = Stroke(1.5.dp.toPx()))
+        Canvas(Modifier.fillMaxSize()) {
+            val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
+            fun at(p: P3) = at(cam, p)
+            fun loop(points: List<P3>) = loop(cam, points)
+            val thin = 0.6.dp.toPx()
+            val d = room.distance
+            if (d > 0.3f) {
+                val u = (room.sensor - room.router) * (1f / d)
+                val v = u.cross(P3(0f, 0f, 1f)).let { if (it.length() < 0.01f) P3(1f, 0f, 0f) else it * (1f / it.length()) }
+                val w = u.cross(v)
+                val mid = (room.router + room.sensor) * 0.5f
+                fun ring(k: Float, a: Float, b: Float): List<P3> { // k from -1 to 1 along the link
+                    val r = b * kotlin.math.sqrt((1f - k * k).coerceAtLeast(0f))
+                    val o = mid + u * (a * k)
+                    return List(20) { i -> val g = (2 * PI * i / 20).toFloat(); o + v * (r * cos(g)) + w * (r * sin(g)) }
+                }
+                // Wider zones fade out: the farther, the weaker
+                for ((n, alpha) in listOf(12 to 0.06f, 6 to 0.09f, 3 to 0.13f)) {
+                    val (a, b) = Waves.zone(n, d, mhz)
+                    drawPath(loop(List(40) { i -> val g = (2 * PI * i / 40).toFloat(); mid + u * (a * cos(g)) + v * (b * sin(g)) }), AccentText.copy(alpha = alpha), style = Stroke(thin))
+                }
+                val (a, b) = Waves.zone(1, d, mhz)
+                val glow = 0.16f + 0.5f * level
+                for (i in -6..6) drawPath(loop(ring(i / 6.5f, a, b)), AccentText.copy(alpha = glow * 0.8f), style = Stroke(thin))
+                for (g in 0 until 6) {
+                    val turn = (PI * g / 6).toFloat()
+                    val s = v * cos(turn) + w * sin(turn)
+                    drawPath(loop(List(36) { i -> val q = (2 * PI * i / 36).toFloat(); mid + u * (a * cos(q)) + s * (b * sin(q)) }), Accent.copy(alpha = glow), style = Stroke(thin))
+                }
+                for (i in 0..2) {
+                    val k = -1f + 2f * ((phase.value + i / 3f) % 1f)
+                    drawPath(loop(ring(k, a, b)), (if (hot) Color.White else AccentText).copy(alpha = 0.75f * (1f - k * k)), style = Stroke(1.4.dp.toPx()))
+                }
+                drawLine(AccentText.copy(alpha = 0.7f), at(room.router), at(room.sensor), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+            }
+            if (spot != null) {
+                drawLine(Danger.copy(alpha = 0.6f), at(spot.copy(z = 0f)), at(spot), 1.dp.toPx())
+                drawCircle(Danger, 5.dp.toPx(), at(spot), style = Stroke(1.5.dp.toPx()))
+            }
+            marker(at(room.router), at(room.router.copy(z = 0f)), Color.White, names.first, measure)
+            marker(at(room.sensor), at(room.sensor.copy(z = 0f)), Accent, names.second, measure)
         }
-        marker(at(room.router), at(room.router.copy(z = 0f)), Color.White, names.first, measure)
-        marker(at(room.sensor), at(room.sensor.copy(z = 0f)), Accent, names.second, measure)
-    }
     }
 }
 
