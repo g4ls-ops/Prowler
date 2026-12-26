@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -91,7 +94,8 @@ object Link {
     }
 
     private fun connect(host: String, key: String): Sensor {
-        val net = wifi() ?: throw IOException("Not on Wi-Fi")
+        // Without Wi-Fi this phone may be the hotspot that the sensor is on; the system finds the way then
+        val net = wifi() ?: return Sensor(host, key) { it.openConnection() as HttpURLConnection }
         return Sensor(host, key) { net.openConnection(it) as HttpURLConnection }
     }
 
@@ -106,7 +110,10 @@ object Link {
             nsd.resolveService(s, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(i: NsdServiceInfo, code: Int) = done()
                 override fun onServiceResolved(i: NsdServiceInfo) {
-                    @Suppress("DEPRECATION") val host = i.host?.hostAddress
+                    // The plain IPv4 address when there is one: easier to recognise, and it works everywhere
+                    @Suppress("DEPRECATION")
+                    val all = if (Build.VERSION.SDK_INT >= 34) i.hostAddresses else listOfNotNull(i.host)
+                    val host = (all.firstOrNull { it is Inet4Address } ?: all.firstOrNull())?.hostAddress
                     if (host != null) trySend(Found(i.serviceName.substringAfterLast('-'), host))
                     done()
                 }
@@ -125,6 +132,19 @@ object Link {
         awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
     }
 
+    /** What stands between this phone and the sensor, in the user's language. */
+    private fun whyNot(host: String): String {
+        val to = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return t("This is not an address")
+        val net = wifi() ?: return t("This phone is not on Wi-Fi. Join the same Wi-Fi as the sensor.")
+        val mine = app.getSystemService(ConnectivityManager::class.java).getLinkProperties(net)?.linkAddresses?.firstOrNull { it.address is Inet4Address }
+        if (mine != null && to is Inet4Address && !sameNetwork(mine.address.address, to.address, mine.prefixLength))
+            return t("This phone is on another network") + ": ${mine.address.hostAddress}. " + t("The sensor is at") + " $host."
+        return t("The phone is on the right network, but the sensor does not answer. The router may keep devices apart: check Guest Network, AP Isolation and its list of blocked devices, and turn off VPN on this phone.")
+    }
+
+    internal fun sameNetwork(a: ByteArray, b: ByteArray, prefix: Int): Boolean =
+        a.size == b.size && (0 until prefix.coerceIn(0, a.size * 8)).all { (a[it / 8].toInt() xor b[it / 8].toInt()) and (0x80 shr it % 8) == 0 }
+
     /** Checks address and key against the sensor and remembers them. Returns what is wrong, or null. */
     suspend fun pair(host: String, key: String): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -142,7 +162,8 @@ object Link {
             } catch (e: WrongKey) {
                 "The key does not match this sensor"
             } catch (e: IOException) {
-                "No answer from this address"
+                sensor = null
+                whyNot(host.trim())
             } catch (e: org.json.JSONException) {
                 "Not a Prowler sensor"
             } catch (e: java.security.GeneralSecurityException) {
@@ -214,7 +235,7 @@ object Link {
     /** The router may have given the sensor another address. Looks at most every 20 seconds. */
     private suspend fun search() {
         val now = SystemClock.elapsedRealtime()
-        if (wifi() == null || (searchedAt != 0L && now - searchedAt < 20_000)) return
+        if ((searchedAt != 0L && now - searchedAt < 20_000)) return
         searchedAt = now
         val hit = withTimeoutOrNull(4000) { find().firstOrNull { it.id == store.id } }
         if (hit != null) store.host = hit.host

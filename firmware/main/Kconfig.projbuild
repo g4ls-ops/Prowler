@@ -10,8 +10,8 @@ menu "Prowler"
     config PROWLER_BUZZER_GPIO
         int "Passive buzzer GPIO, -1 for none (OUI-SPY: 3)"
         default -1
-    config PROWLER_PING_HZ
-        int "Readings asked from the router per second"
-        range 10 100
-        default 50
+    config PROWLER_RATE_HZ
+        int "Packets sent to the router per second to get readings"
+        range 20 100
+        default 45
 endmenu

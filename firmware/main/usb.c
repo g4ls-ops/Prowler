@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "net.h"
+#include "sense.h"
 #include "sdkconfig.h"
 #include "tg.h"
 
@@ -45,6 +46,14 @@ static void hello(void)
     cJSON_AddStringToObject(j, "key", g_cfg.key);
     cJSON_AddStringToObject(j, "code", g_cfg.owner ? "" : g_cfg.code);
     cJSON_AddStringToObject(j, "error", net_error());
+    cJSON_AddNumberToObject(j, "requests", api_requests());
+    frames_t f;
+    sense_frames(&f);
+    cJSON *k = cJSON_AddObjectToObject(j, "frames");
+    cJSON_AddNumberToObject(k, "router", f.router);
+    cJSON_AddNumberToObject(k, "ack", f.ack);
+    cJSON_AddNumberToObject(k, "other", f.other);
+    cJSON_AddNumberToObject(k, "feed", f.feed);
     cJSON_AddItemToObject(j, "status", api_status());
     reply(j);
 }

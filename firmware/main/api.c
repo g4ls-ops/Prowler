@@ -23,6 +23,7 @@
 #define EVENTS_PER_PAGE 60
 
 static char s_boot[17];     /* new at every start, so an old request can never be replayed */
+static volatile uint32_t s_requests;
 static int64_t s_last_n;    /* highest request number seen since then */
 
 static void sign(const char *a, const char *b, const char *c, const char *d, const char *body, size_t len, char out[65])
@@ -64,6 +65,7 @@ static esp_err_t refuse(httpd_req_t *r, const char *status, const char *why)
 /* Checks the signature. On success nr holds the request number for the signed answer. */
 static bool allowed(httpd_req_t *r, const char *method, const char *body, size_t len, char nr[24])
 {
+    s_requests++;
     char sig[72] = "", want[65];
     if (httpd_req_get_hdr_value_str(r, "X-Prowler-N", nr, 24) != ESP_OK ||
         httpd_req_get_hdr_value_str(r, "X-Prowler-S", sig, sizeof(sig)) != ESP_OK) {
@@ -93,8 +95,12 @@ static esp_err_t answer(httpd_req_t *r, cJSON *j, const char *nr)
     return e;
 }
 
+uint32_t api_requests(void) { return s_requests; }
+
 static esp_err_t get_hello(httpd_req_t *r)
 {
+    s_requests++;
+    httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", "*"); /* the flasher page checks the way here; nothing secret in this answer */
     char b[128];
     snprintf(b, sizeof(b), "{\"app\":\"prowler\",\"id\":\"%s\",\"version\":\"%s\",\"boot\":\"%s\"}", net_id(), esp_app_get_description()->version, s_boot);
     httpd_resp_set_type(r, "application/json");

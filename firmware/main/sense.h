@@ -33,6 +33,10 @@ typedef struct {
     uint8_t dev[MOTION_TONES]; /* wobble, in thousandths of the average */
 } spectrum_row_t;
 
+/* Packets with a reading in the last second, by kind, and how they are asked for: 0 = ACKs, 1 = DNS, 2 = pings. */
+typedef struct { int router, ack, other, feed; } frames_t;
+void sense_frames(frames_t *out);
+
 void sense_start(void);
 /** Rows newer than `since`, oldest first. Rows are only made while somebody keeps asking. */
 int sense_spectrum(uint32_t since, spectrum_row_t out[SPECTRUM_ROWS]);

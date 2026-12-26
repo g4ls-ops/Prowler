@@ -4,6 +4,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URL
 import javax.crypto.Mac
@@ -51,7 +52,7 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
         // Plain HTTP never leaves the home network, whatever address was typed or announced
         val a = InetAddress.getByName(host)
         if (!a.isSiteLocalAddress && !a.isLinkLocalAddress) throw IOException("Not an address on your network")
-        base = "http://${a.hostAddress}"
+        base = if (a is Inet6Address) "http://[${a.hostAddress}]" else "http://${a.hostAddress}"
     }
 
     fun hello(): JSONObject = JSONObject(String(send("GET", "/api/hello", null, emptyMap()).body)).also {

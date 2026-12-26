@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- The sensor no longer floods the router with pings, which some routers (TP-Link) take for an attack and answer by blocking it. Readings now come from the confirmation of tiny packets, then DNS, then a few pings.
+- The app says why it cannot reach a sensor: no Wi-Fi, another network, or a router that keeps devices apart. It also works when the phone is the hotspot.
+- The flasher page can check whether other devices reach the sensor.
+
 ## 1.1.0
 
 - Space page: the room in 3D with router, sensor and the zone the signal sees, a floor plan to drag them on, and a search for the best spot.

@@ -541,7 +541,7 @@ fun SetupScreen(s: UiState) {
         item {
             Spacer(Modifier.height(18.dp))
             PrimaryButton("Pair", Modifier.fillMaxWidth(), loading = busy, enabled = host.isNotEmpty() && Sensor.cleanKey(key).length == 16) { pair() }
-            problem?.let { Text(t(it), color = Danger, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, top = 12.dp)) }
+            problem?.let { Text(t(it), color = Danger, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(start = 4.dp, top = 12.dp)) }
         }
     }
 }

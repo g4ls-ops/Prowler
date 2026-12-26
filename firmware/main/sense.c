@@ -15,6 +15,7 @@
 #include "history.h"
 #include "motion.h"
 #include "net.h"
+#include "lwip/sockets.h"
 #include "ping/ping_sock.h"
 #include "sdkconfig.h"
 #include "tg.h"
@@ -39,6 +40,8 @@ static SemaphoreHandle_t s_lock;
 static uint8_t s_bssid[6], s_mac[6];
 static volatile uint16_t s_other;  /* packets from the router that name another receiver */
 static volatile bool s_any;        /* take those too: this chip or router does not fill the receiver in */
+static volatile struct { uint32_t router, ack, other; } s_n; /* packets seen, by kind */
+static frames_t s_frames;     /* the same, for the last second */
 static volatile int s_rssi16; /* dBm times 16 */
 static volatile int64_t s_rssi_at;
 static motion_window_t s_win; /* 17 KB, so not on a stack */
@@ -60,12 +63,16 @@ static void on_csi(void *ctx, wifi_csi_info_t *i)
 {
     (void)ctx;
     if (i == NULL || i->buf == NULL || i->len < 32) return;
-    if (memcmp(i->mac, s_bssid, 6) != 0) return;
+    /* An ACK (14 bytes) or block ACK (32) names only its receiver, and only our router confirms our packets */
+    int size = (int)i->rx_ctrl.sig_len;
+    bool ack = (size == 14 || size == 32) && (memcmp(i->dmac, s_mac, 6) == 0 || memcmp(i->mac, s_mac, 6) == 0);
+    if (!ack && memcmp(i->mac, s_bssid, 6) != 0) { s_n.other++; return; }
+    if (ack) s_n.ack++; else s_n.router++;
     int64_t now = esp_timer_get_time();
     int v = i->rx_ctrl.rssi * 16;
     s_rssi16 = now - s_rssi_at > 1000000 ? v : s_rssi16 + (v - s_rssi16) / 8;
     s_rssi_at = now;
-    if (memcmp(i->dmac, s_mac, 6) != 0) {
+    if (!ack && memcmp(i->dmac, s_mac, 6) != 0) {
         s_other++;
         if (!s_any) return;
     }
@@ -77,6 +84,7 @@ static void on_csi(void *ctx, wifi_csi_info_t *i)
 #else
     r.cls = (uint8_t)(i->rx_ctrl.sig_mode | i->rx_ctrl.cwb << 2 | (i->rx_ctrl.stbc ? 8 : 0));
 #endif
+    if (ack) r.cls = size == 14 ? 15 : 14;
     memcpy(r.iq, i->buf, r.len);
     xQueueSend(s_q, &r, 0);
 }
@@ -92,6 +100,7 @@ static void csi_on(void)
         .acquire_csi_ht20 = 1,
         .acquire_csi_su = 1,
         .val_scale_cfg = 0,
+        .dump_ack_en = 1,
     };
 #else
     wifi_csi_config_t c = {
@@ -101,6 +110,7 @@ static void csi_on(void)
         .ltf_merge_en = true,
         .channel_filter_en = false,
         .manu_scale = false,
+        .dump_ack_en = true,
     };
 #endif
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_csi_config(&c));
@@ -108,24 +118,35 @@ static void csi_on(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_csi(true));
 }
 
+/*
+ * Readings come from the router's packets, so it needs a reason to send some. Routers count pings and may take many of
+ * them for an attack (TP-Link: "ICMP-FLOOD filtering", which then blocks the sender). So there are only a few pings.
+ * The rest are tiny UDP packets that need no answer at all: every packet is confirmed over the air with an ACK, and
+ * the ACK carries a reading too. If ACKs give nothing on this router, small DNS questions it can answer itself are next.
+ */
+typedef enum { FEED_ACK, FEED_DNS, FEED_PING } feed_t;
+static volatile feed_t s_feed;
 static esp_ping_handle_t s_ping;
 static uint32_t s_ping_gw;
+static int s_ping_hz;
 
-/* The router answers each ping, and every answer carries a reading */
 static void ping_follow(void)
 {
     uint32_t gw = net_online() ? net_gateway() : 0;
-    if (gw == s_ping_gw) return;
+    int hz = s_feed == FEED_PING ? 25 : 8;
+    if (gw == s_ping_gw && hz == s_ping_hz) return;
     if (s_ping) {
         esp_ping_stop(s_ping);
         esp_ping_delete_session(s_ping);
         s_ping = NULL;
     }
+    if (gw != s_ping_gw) s_feed = FEED_ACK; /* another router: start over */
     s_ping_gw = gw;
+    s_ping_hz = hz;
     if (gw == 0) return;
     esp_ping_config_t pc = ESP_PING_DEFAULT_CONFIG();
     pc.count = ESP_PING_COUNT_INFINITE;
-    pc.interval_ms = 1000 / CONFIG_PROWLER_PING_HZ;
+    pc.interval_ms = (uint32_t)(1000 / hz);
     pc.timeout_ms = 100;
     pc.data_size = 1;
     pc.task_stack_size = 3072;
@@ -133,6 +154,47 @@ static void ping_follow(void)
     esp_ping_callbacks_t cb = {0};
     if (esp_ping_new_session(&pc, &cb, &s_ping) == ESP_OK) esp_ping_start(s_ping);
     else s_ping_gw = 0; /* try again on the next round */
+}
+
+static void feed_task(void *arg)
+{
+    (void)arg;
+    /* "What is the address of localhost?": a router answers that by itself */
+    static const uint8_t DNS[] = {0x50, 0x72, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 9, 'l', 'o', 'c', 'a', 'l', 'h', 'o', 's', 't', 0, 0, 1, 0, 1};
+    int fd = -1;
+    uint8_t bin[64];
+    for (;;) {
+        uint32_t gw = net_online() ? net_gateway() : 0;
+        if (gw == 0) {
+            if (fd >= 0) { close(fd); fd = -1; }
+            vTaskDelay(pdMS_TO_TICKS(300));
+            continue;
+        }
+        if (fd < 0) {
+            fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+            if (fd < 0) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+            int tos = 0xC0; /* voice class: sent one by one, so each packet gets its own ACK */
+            setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos));
+        }
+        bool dns = s_feed == FEED_DNS;
+        struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(dns ? 53 : 9), .sin_addr.s_addr = gw}; /* 9 = discard */
+        if (dns) sendto(fd, DNS, sizeof(DNS), MSG_DONTWAIT, (struct sockaddr *)&to, sizeof(to));
+        else sendto(fd, "p", 1, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof(to));
+        while (recv(fd, bin, sizeof(bin), MSG_DONTWAIT) > 0) {}
+        vTaskDelay(pdMS_TO_TICKS(1000 / CONFIG_PROWLER_RATE_HZ));
+    }
+}
+
+/* Eight poor seconds in a row: try the next way to get readings. The last one stays. */
+static void feed_judge(int per_second)
+{
+    static int poor;
+    poor = net_online() && per_second < 18 ? poor + 1 : 0;
+    if (poor >= 8 && s_feed < FEED_PING) {
+        s_feed = (feed_t)(s_feed + 1);
+        poor = 0;
+        ESP_LOGW(TAG, "few readings, trying way %d", (int)s_feed);
+    }
 }
 
 /* A different router or channel looks like a different room */
@@ -221,7 +283,12 @@ static void sense_task(void *arg)
             memset(kinds, 0, sizeof(kinds));
             LOCK();
             S.pps = got;
+            static uint32_t r0, a0, o0;
+            uint32_t r1 = s_n.router, a1 = s_n.ack, o1 = s_n.other;
+            s_frames = (frames_t){.router = (int)(r1 - r0), .ack = (int)(a1 - a0), .other = (int)(o1 - o0), .feed = (int)s_feed};
+            r0 = r1; a0 = a1; o0 = o1;
             UNLOCK();
+            feed_judge(got);
             silent_s = got < 5 ? silent_s + 1 : 0;
             if (silent_s >= 5 && s_other > 20) s_any = true;
             s_other = 0;
@@ -316,6 +383,7 @@ void sense_start(void)
     S.armed = g_cfg.armed;
     if (g_cfg.cal_ok) motion_detector_init(&s_det, g_cfg.cal, g_cfg.sensitivity);
     xTaskCreate(sense_task, "sense", 6144, NULL, 6, NULL);
+    xTaskCreate(feed_task, "feed", 3072, NULL, 4, NULL);
 }
 
 void sense_get(sense_state_t *out)
@@ -337,6 +405,13 @@ int sense_spectrum(uint32_t since, spectrum_row_t out[SPECTRUM_ROWS])
     }
     UNLOCK();
     return n;
+}
+
+void sense_frames(frames_t *out)
+{
+    LOCK();
+    *out = s_frames;
+    UNLOCK();
 }
 
 int sense_rssi(void) { return esp_timer_get_time() - s_rssi_at > 2000000 ? 0 : s_rssi16 / 16; }

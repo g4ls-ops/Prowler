@@ -204,6 +204,10 @@
           <div class="row"><button class="btn primary" id="saveBtn" disabled>Save to the sensor</button><span class="small muted" id="tzNote"></span></div>
         </form>
       </div>
+      <div class="card">
+        <h2>Can other devices reach it? <span class="sp"><button class="btn sm" id="reachBtn" disabled>Check</button></span></h2>
+        <div class="small muted" id="reachText">The phone app needs a direct way to the sensor on your Wi-Fi. This computer can try the same way.</div>
+      </div>
       <div class="two">
         <div class="card">
           <h2><span class="num">3</span> Pair Telegram</h2>
@@ -540,7 +544,7 @@ async function devClose(why) {
   dev.reader = dev.port = dev.info = null;
   try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
   try { if (port) await port.close(); } catch (e) {}
-  $("openBtn").disabled = false; $("closeBtn").disabled = $("scanBtn").disabled = $("saveBtn").disabled = true;
+  $("openBtn").disabled = false; $("reachBtn").disabled = $("closeBtn").disabled = $("scanBtn").disabled = $("saveBtn").disabled = true;
   $("appKey").textContent = "\u2013";
   setSt(why || "Not connected."); setPill("No board", ""); setMood("idle"); showBoard("No board connected", "");
 }
@@ -556,12 +560,13 @@ function devLine(line) {
   }
   if (m.type !== "hello") return;
   const first = !dev.info, st = m.status;
+  $("reachBtn").disabled = !st.online || dev.checking;
   dev.info = m;
   if (first && !$("ssid").value) $("ssid").value = m.ssid;
   $("appKey").textContent = m.key.replace(/(.{4})(?=.)/g, "$1-");
   const tg = { off: "No bot yet", connecting: "Connecting", pairing: "Waiting for your code", on: "Paired", refused: "Token refused" }[st.telegram] || st.telegram;
   showBoard("Prowler " + m.id, st.online ? "Online" : m.ssid ? "Not on Wi-Fi" : "Not set up", [["Firmware", m.version], ["Chip", m.chip.toUpperCase()], ["Address", st.ip || "none", "m"],
-    ["Signal", st.online ? st.rssi + " dBm" : "none"], ["Readings", st.pps + " per second"], ["Telegram", tg, st.telegram === "refused" ? "er" : ""]]);
+    ["Signal", st.online ? st.rssi + " dBm" : "none"], ["Readings", st.pps + " per second" + (m.frames ? " (" + ["ACK", "DNS", "ping"][m.frames.feed] + " " + m.frames.ack + "/" + m.frames.router + ")" : "")], ["Running for", st.up < 3600 ? Math.floor(st.up / 60) + " min" : Math.floor(st.up / 3600) + " h"], ["Telegram", tg, st.telegram === "refused" ? "er" : ""]]);
   if (st.online) { setSt("Online as " + st.ip + ".", "ok"); setPill("Online", "on"); setMood("ok"); }
   else if (!m.ssid) { setSt("Connected. Enter the Wi-Fi below.", "ok"); setPill("Not set up", "busy"); setMood("idle"); }
   else { setSt("Joining " + m.ssid + (m.error ? ": " + m.error : "") + ".", m.error ? "err" : "busy"); setPill("Joining Wi-Fi", "busy"); setMood(m.error ? "err" : "busy"); }
@@ -578,6 +583,29 @@ function devLine(line) {
   } else p("Connecting to Telegram.");
   if (box.dataset.k !== JSON.stringify(kids.map((k) => k.textContent))) { box.replaceChildren(...kids); box.dataset.k = JSON.stringify(kids.map((k) => k.textContent)); }
 }
+// Asks the sensor over Wi-Fi, and watches over the cable whether the question arrives
+async function checkReach() {
+  const say = (text, kind) => { const e = $("reachText"); e.textContent = text; e.style.color = { ok: "var(--aL)", bad: "var(--amberT)" }[kind] || ""; };
+  const ip = dev.info && dev.info.status.ip;
+  if (!ip || dev.checking) return;
+  dev.checking = true; $("reachBtn").disabled = true;
+  const before = dev.info.requests;
+  say("Asking " + ip + " over Wi-Fi. If Chrome asks for access to devices on your network, allow it.");
+  let ok = false;
+  for (let i = 0; i < 3 && !ok; i++) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 6000);
+    try { await fetch("http://" + ip + "/api/hello?" + Date.now(), { mode: "no-cors", cache: "no-store", signal: stop.signal }); ok = true; } catch (e) { /* next try */ }
+    clearTimeout(timer);
+  }
+  await devSend({ cmd: "hello" }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 800));
+  const arrived = dev.info && typeof before === "number" && dev.info.requests > before;
+  dev.checking = false; $("reachBtn").disabled = false;
+  if (ok) say("Yes, this computer reaches the sensor. If the phone does not, it is on another Wi-Fi or uses a VPN.", "ok");
+  else if (arrived) say("The question arrives at the sensor, but the answer gets lost. Try again closer to the router.", "bad");
+  else say("No. Nothing arrives at the sensor. Either this computer is on another network, or the router keeps its devices apart: look for Guest Network, AP Isolation or a blocked device list in the router's settings. Telegram works without this.", "bad");
+}
+$("reachBtn").addEventListener("click", checkReach);
 $("openBtn").addEventListener("click", devOpen);
 $("closeBtn").addEventListener("click", () => devClose());
 $("scanBtn").addEventListener("click", () => { $("scanBtn").disabled = true; $("scanBtn").textContent = "Scanning"; devSend({ cmd: "scan" }); });

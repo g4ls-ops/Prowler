@@ -63,3 +63,13 @@ class SpaceTest {
         assertEquals(2437f, Tones.mhz(2437, 26), 0f); assertEquals(2428.875f, Tones.mhz(2437, 0), 0.001f)
     }
 }
+
+class NetworkTest {
+    private fun ip(s: String) = java.net.InetAddress.getByName(s).address
+    @Test fun knowsTheSameNetwork() {
+        assertTrue(Link.sameNetwork(ip("192.168.0.7"), ip("192.168.0.19"), 24))
+        assertFalse(Link.sameNetwork(ip("192.168.1.7"), ip("192.168.0.19"), 24))
+        assertTrue(Link.sameNetwork(ip("192.168.1.7"), ip("192.168.0.19"), 23))
+        assertFalse(Link.sameNetwork(ip("10.0.0.1"), ip("192.168.0.19"), 8))
+    }
+}

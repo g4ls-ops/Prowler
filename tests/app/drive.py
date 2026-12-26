@@ -103,7 +103,7 @@ type_in("RQPNMLKJHGFEDCBA")
 for _ in range(4):  # the emulator's network may still be waking up
     tap("Pair")
     time.sleep(6)
-    if "No answer from this address" not in [n.get("text") for n in nodes()]:
+    if not [n for n in nodes() if "does not answer" in (n.get("text") or "") or "not on Wi-Fi" in (n.get("text") or "")]:
         break
 find("The key does not match this sensor")
 if adb("exec-out", "screencap", "-p", raw=True):
