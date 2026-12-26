@@ -50,6 +50,13 @@ class SpaceTest {
         }
     }
 
+    @Test fun theLinkRunsAcrossThePicture() {
+        for (r in listOf(Room(), Room(sensor = P3(0.4f, 4.8f, 1f)), Room(8f, 3f, P3(7f, 1f, 2f), P3(0f, 2f, 1f)))) {
+            val cam = Camera(r, Camera.across(r), 0.52f, 1000f, 700f)
+            assertTrue(cam.see(r.sensor).first - cam.see(r.router).first > 200f)
+        }
+    }
+
     @Test fun readsSpectrumRows() {
         val b = Tones.bytes((0 until 53).joinToString("") { "%02x".format(it * 4) })
         assertEquals(53, b.size); assertEquals(208, b[52])

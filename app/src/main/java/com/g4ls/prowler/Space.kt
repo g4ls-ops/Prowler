@@ -1,6 +1,7 @@
 package com.g4ls.prowler
 
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
@@ -49,8 +50,8 @@ data class Room(
 object Waves {
     /** Speed of light in metres times megahertz. */
     private const val C = 299.792458f
-    /** How much signal a standing person reflects, as a share of the amplitude that arrives: root of 1 m² over 4 pi. */
-    private const val BODY = 0.28f
+    /** How much signal a person reflects, as a share of the amplitude that arrives: root of 0.5 m² over 4 pi, on the careful side. */
+    private const val BODY = 0.20f
     const val SEES = 0.10f  // the simulated rooms in tests/host find people from this strength on
     const val FAINT = 0.05f
     private const val CHEST = 1.1f
@@ -104,7 +105,12 @@ class Camera(room: Room, private val yaw: Float, private val pitch: Float, priva
     private val mid = (lo + hi) * 0.5f
     private val flat = sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y)) / 2f
     private val far = flat * 5f
-    private val scale = 0.92f * min(width / (2f * flat), height / (2f * (flat * sin(pitch) + room.h / 2f * cos(pitch))))
+    private val scale = 0.92f * min(width / (2f * flat), height / (2.36f * (flat * sin(pitch) + room.h / 2f * cos(pitch))))
+
+    companion object {
+        /** The turn from which the link between router and sensor runs across the picture instead of into it. */
+        fun across(room: Room) = 0.5f - atan2(room.sensor.y - room.router.y, room.sensor.x - room.router.x)
+    }
 
     /** Screen x and y of a point. */
     fun see(p: P3): Pair<Float, Float> {

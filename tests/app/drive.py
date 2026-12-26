@@ -69,6 +69,18 @@ def type_in(text):
     hide_keyboard()
 
 
+def scroll_to(text):
+    for _ in range(12):
+        for n in nodes():
+            if n.get("text") == text:
+                y0, y1 = [int(v) for v in re.findall(r"\d+", n.get("bounds"))][1::2]
+                if y1 - y0 > 20 and y1 < 2300:
+                    return
+        adb("shell", "input swipe 1040 1900 1040 1300 500")
+        time.sleep(1)
+    sys.exit(f"NOT FOUND BY SCROLLING: {text}")
+
+
 def shot(name):
     global t0
     time.sleep(1.2)
@@ -105,17 +117,14 @@ tap("Open")
 find("Seen well")
 time.sleep(12)
 shot("2-space")
+scroll_to("Find the best spot")
 tap("Find the best spot")
 find("Put the sensor there")
 shot("2-space-spot")
-for _ in range(9):
-    if [n for n in nodes() if (n.get("text") or "").startswith("Newest in front")]:
-        break
-    adb("shell", "input swipe 1000 1900 1000 900 400")
-    time.sleep(1.5)
-find("Newest in front. Height is strength, bright means changing.")
-adb("shell", "input swipe 1000 1900 1000 1400 400")
-shot("2-space-frequency")
+tap("Put the sensor there")
+scroll_to("Newest in front. Height is strength, bright means changing.")
+time.sleep(4)
+shot("2-space-waves")
 tap("Back")
 tap("Now")
 find("Turn guard off")
@@ -146,4 +155,3 @@ shot("8-home-id")
 crash = adb("logcat", "-d", "-b", "crash")
 print("CRASHES:", crash.strip() or "none")
 sys.exit(1 if "com.g4ls.prowler" in crash else 0)
-# trigger

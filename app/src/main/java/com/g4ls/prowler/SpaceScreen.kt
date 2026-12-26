@@ -55,7 +55,6 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val VIEW_YAW = 0.6f
 private const val VIEW_PITCH = 0.52f
 
 /** "4,2 m" on an Indonesian screen, "4.2 m" on an English one. */
@@ -69,7 +68,7 @@ fun SpaceCard(onOpen: () -> Unit) {
     val room = Link.room
     val seen = remember(room) { Waves.floor(room).seen }
     Panel(padding = 0.dp, onClick = onOpen) {
-        RoomView(room, Modifier.fillMaxWidth().height(176.dp), VIEW_YAW)
+        RoomView(room, Modifier.fillMaxWidth().height(176.dp), Camera.across(room))
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t("Router to sensor") + " " + metres(room.distance), color = Text2, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(t("sees") + " ${(seen * 100).roundToInt()}%", color = AccentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -106,7 +105,7 @@ private fun RoomView(room: Room, modifier: Modifier, yaw: Float, spot: P3? = nul
                 val y = r * floor.cellL
                 val col = when {
                     e >= Waves.SEES -> Accent.copy(alpha = ((0.10f + 0.9f * (e - Waves.SEES)).coerceAtMost(0.42f) * (0.8f + 0.9f * level)).coerceAtMost(0.8f))
-                    e >= Waves.FAINT -> Amber.copy(alpha = 0.10f)
+                    e >= Waves.FAINT -> Amber.copy(alpha = 0.20f)
                     else -> continue
                 }
                 drawPath(loop(listOf(P3(x, y, 0f), P3(x + floor.cellW, y, 0f), P3(x + floor.cellW, y + floor.cellL, 0f), P3(x, y + floor.cellL, 0f))), col)
@@ -204,7 +203,7 @@ private fun Plan(room: Room, spot: P3?, onChange: (Room) -> Unit, onDone: () -> 
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val ratio = (room.w + 2 * out) / (room.l + 2 * out)
         val high = minOf(maxWidth / ratio, 340.dp)
-        Canvas(Modifier.size(high * ratio, high).semantics { contentDescription = words }.pointerInput(Unit) {
+        Canvas(Modifier.size(high * ratio, high).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.025f)).semantics { contentDescription = words }.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 fun scale() = size.width / (now.w + 2 * out)
@@ -229,7 +228,7 @@ private fun Plan(room: Room, spot: P3?, onChange: (Room) -> Unit, onDone: () -> 
             fun px(p: P3) = Offset((p.x + out) * k, size.height - (p.y + out) * k)
             for (r in 0 until floor.rows) for (c in 0 until floor.cols) {
                 val e = floor.echo[r * floor.cols + c]
-                val col = if (e >= Waves.SEES) Accent.copy(alpha = (0.12f + 0.9f * (e - Waves.SEES)).coerceAtMost(0.5f)) else if (e >= Waves.FAINT) Amber.copy(alpha = 0.13f) else Color.White.copy(alpha = 0.03f)
+                val col = if (e >= Waves.SEES) Accent.copy(alpha = (0.12f + 0.9f * (e - Waves.SEES)).coerceAtMost(0.5f)) else if (e >= Waves.FAINT) Amber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.03f)
                 val p = px(P3(c * floor.cellW, (r + 1) * floor.cellL, 0f))
                 drawRect(col, p, Size(floor.cellW * k + 0.5f, floor.cellL * k + 0.5f))
             }
@@ -293,7 +292,7 @@ private fun FrequencyView(rows: List<Tones>, center: Int, modifier: Modifier) {
 fun SpaceScreen(s: UiState) {
     val room = Link.room
     val floor = remember(room) { Waves.floor(room) }
-    var yaw by remember { mutableFloatStateOf(VIEW_YAW) }
+    var yaw by remember { mutableFloatStateOf(Camera.across(room)) }
     var spot by remember { mutableStateOf<P3?>(null) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
