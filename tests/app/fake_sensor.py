@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""A pretend sensor that follows docs/API.md, to try the app without a board: sudo python3 tests/app/fake_sensor.py [port]
+Key: ABCD EFGH JKLM NPQR"""
+import hashlib, hmac, json, math, random, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+KEY = b"ABCDEFGHJKLMNPQR"
+random.seed(7)
+T0 = time.time()
+S = dict(armed=False, arm_at=0.0, snooze=0.0, sens=5, sound=True, summary=True, cal=0.0, last=0)
+BOOT = "%016x" % random.getrandbits(64)
+EV = []
+
+
+def fill():
+    day = 86400
+    t = T0 - 7 * day
+    while t < T0 - 300:
+        h = time.localtime(t).tm_hour
+        busy = {6: .5, 7: .9, 8: .5, 12: .3, 17: .4, 18: .8, 19: 1, 20: 1, 21: .8, 22: .4}.get(h, .06)
+        if random.random() < busy:
+            EV.append([len(EV) + 1, int(t), random.randint(4, 240), random.randint(52, 100), int(9 <= h <= 16)])
+        t += random.randint(500, 1500)
+    del EV[:-200]
+
+
+fill()
+
+
+def level(t):
+    """Quiet, with someone walking through every 40 seconds."""
+    k = (t - T0) % 40
+    return int(min(100, 8 + 5 * abs(math.sin(t * 3)) + (80 * math.sin((k - 24) / 14 * math.pi) if 24 < k < 38 else 0) + random.random() * 4))
+
+
+def status():
+    t = time.time()
+    tr = [level(t - (39 - i) / 4) for i in range(40)]
+    moving = max(tr[-12:]) >= 50
+    cal = 0 < t - S["cal"] < 12
+    return dict(id="A1B2", version="1.0.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
+                motion_s=int(max(0, (t - T0) % 40 - 26)) + 1 if moving else 0, armed=S["armed"], arm_in=max(0, int(S["arm_at"] - t)) if S["armed"] else 0,
+                snooze=max(0, int(S["snooze"] - t)), calibrating=cal, cal_pct=int((t - S["cal"]) * 8) if cal else 100, cal_noisy=False, level=tr[-1], sensitivity=S["sens"],
+                pps=48, rssi=-55, channel=6, buzzer=True, sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
+                ticks=int((t - T0) * 4) + 1000, trace=tr)
+
+
+def sign(method, path, n, body):
+    return hmac.new(KEY, f"{BOOT}\n{method}\n{path}\n{n}\n".encode() + body, hashlib.sha256).hexdigest()
+
+
+class H(BaseHTTPRequestHandler):
+    def out(self, code, obj, n=None):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        if n:
+            self.send_header("X-Prowler-S", sign("answer", self.path, n, b))
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def ok(self, body=b""):
+        n = self.headers.get("X-Prowler-N", "0")
+        if not hmac.compare_digest(self.headers.get("X-Prowler-S", ""), sign(self.command, self.path, n, body)):
+            self.out(401, {"error": "signature"})
+            return None
+        if int(n) <= S["last"]:
+            self.out(409, {"error": "replay"})
+            return None
+        S["last"] = int(n)
+        return n
+
+    def do_GET(self):
+        if self.path == "/api/hello":
+            return self.out(200, dict(app="prowler", id="A1B2", version="1.0.0", boot=BOOT))
+        n = self.ok()
+        if not n:
+            return
+        if self.path == "/api/status":
+            return self.out(200, status(), n)
+        since = int(self.path.split("since=")[1])
+        page = [e for e in EV if e[0] > since][:60]
+        self.out(200, dict(events=page, more=len(page) == 60), n)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        n = self.ok(body)
+        if not n:
+            return
+        j = json.loads(body)
+        c, t = j["cmd"], time.time()
+        print("command", j, flush=True)
+        if c == "arm": S.update(armed=True, arm_at=t + j["delay"])
+        elif c == "disarm": S.update(armed=False)
+        elif c == "snooze": S.update(snooze=t + j["seconds"])
+        elif c == "calibrate": S.update(cal=t)
+        elif c == "sensitivity": S.update(sens=j["value"])
+        elif c in ("sound", "summary"): S[c] = bool(j["on"])
+        elif c == "clear": EV.clear()
+        self.out(200, status(), n)
+
+    def log_message(self, *a):
+        pass
+
+
+HTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 80), H).serve_forever()

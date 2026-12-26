@@ -37,6 +37,8 @@ typedef struct {
 static QueueHandle_t s_q;
 static SemaphoreHandle_t s_lock;
 static uint8_t s_bssid[6], s_mac[6];
+static volatile uint16_t s_other;  /* packets from the router that name another receiver */
+static volatile bool s_any;        /* take those too: this chip or router does not fill the receiver in */
 static motion_window_t s_win; /* 17 KB, so not on a stack */
 static motion_cal_t s_cal;
 static motion_detector_t s_det;
@@ -52,7 +54,11 @@ static void on_csi(void *ctx, wifi_csi_info_t *i)
 {
     (void)ctx;
     if (i == NULL || i->buf == NULL || i->len < 32) return;
-    if (memcmp(i->mac, s_bssid, 6) != 0 || memcmp(i->dmac, s_mac, 6) != 0) return;
+    if (memcmp(i->mac, s_bssid, 6) != 0) return;
+    if (memcmp(i->dmac, s_mac, 6) != 0) {
+        s_other++;
+        if (!s_any) return;
+    }
     reading_t r;
     r.len = i->len > READING_BYTES ? READING_BYTES : (uint8_t)i->len;
     r.skip = i->first_word_invalid ? 4 : 0;
@@ -207,6 +213,8 @@ static void sense_task(void *arg)
             S.pps = got;
             UNLOCK();
             silent_s = got < 5 ? silent_s + 1 : 0;
+            if (silent_s >= 5 && s_other > 20) s_any = true;
+            s_other = 0;
             if (silent_s == 3) motion_window_reset(&s_win);
             got = 0;
             ping_follow();

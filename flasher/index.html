@@ -312,7 +312,7 @@ function md5(bytes) {
 window.__kbMd5 = md5; // build-time self-test only
 
 // ---------------- mood: background light and logo follow the state (as in Tracer / Watcher) ----------------
-const MOODS = { idle: [46, 216, 182], busy: [46, 216, 182], ok: [46, 216, 182], err: [255, 176, 32] };
+const MOODS = { idle: [255, 51, 71], busy: [255, 51, 71], ok: [255, 51, 71], err: [255, 176, 32] };
 const mood = { name: "idle", rgb: MOODS.idle.slice() };
 function setMood(name) { mood.name = name; }
 

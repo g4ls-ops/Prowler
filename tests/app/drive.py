@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Uses the app in an emulator like a person would, against fake_sensor.py on the host, and takes pictures."""
+import os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+OUT = sys.argv[1]
+os.makedirs(OUT, exist_ok=True)
+
+
+def adb(*a, raw=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=90)
+    return r.stdout if raw else r.stdout.decode(errors="replace")
+
+
+def nodes():
+    for _ in range(6):
+        adb("shell", "uiautomator dump /sdcard/u.xml")
+        x = adb("shell", "cat /sdcard/u.xml")
+        try:
+            return [n for n in ET.fromstring(x[x.index("<?xml"):]).iter("node")]
+        except (ValueError, ET.ParseError):
+            time.sleep(1)
+    return []
+
+
+def find(text, wait=25):
+    end = time.time() + wait
+    while time.time() < end:
+        for n in nodes():
+            if text in (n.get("text"), n.get("content-desc")):
+                x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
+                return (x0 + x1) // 2, (y0 + y1) // 2
+    sys.exit(f"NOT FOUND: {text}\nON SCREEN: {[n.get('text') for n in nodes() if n.get('text')]}")
+
+
+def tap(text):
+    x, y = find(text)
+    adb("shell", "input", "tap", str(x), str(y))
+    print("tapped", text, flush=True)
+
+
+def shot(name):
+    time.sleep(1.2)
+    open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
+    print("shot", name, flush=True)
+
+
+adb("shell", "settings put global window_animation_scale 0")
+adb("shell", "am start -W -n com.g4ls.prowler/.MainActivity")
+find("Pair the sensor", 60)
+tap("Type an address")
+tap("192.168.1.20")
+adb("shell", "input text 10.0.2.2")
+tap("ABCD-EFGH-JKLM-NPQR")
+adb("shell", "input text RQPNMLKJHGFEDCBA")
+adb("shell", "input keyevent 111")
+tap("Pair")
+find("The key does not match this sensor")
+shot("1-wrong-key")
+tap("RQPNMLKJHGFEDCBA")
+adb("shell", "input keyevent 123")
+for _ in range(16):
+    adb("shell", "input keyevent 67")
+adb("shell", "input text abcd-efgh-jklm-npqr")
+adb("shell", "input keyevent 111")
+tap("Pair")
+find("Turn guard on")
+time.sleep(9)
+shot("2-home")
+tap("Now")
+find("Turn guard off")
+find("Movement", 60)
+shot("3-motion")
+tap("Turn guard off")
+find("Turn guard on")
+tap("History")
+find("Hour by hour")
+shot("4-history")
+tap("Sensor")
+find("Sensitivity")
+shot("5-sensor")
+tap("Calibrate")
+find("Learn the empty room")
+shot("6-calibrate")
+tap("Start")
+tap("Settings")
+find("Card transparency")
+tap("Indonesia")
+find("Tampilan")
+shot("7-settings")
+tap("Beranda")
+find("Aksi cepat")
+shot("8-home-id")
+crash = adb("logcat", "-d", "-b", "crash")
+print("CRASHES:", crash.strip() or "none")
+sys.exit(1 if "com.g4ls.prowler" in crash else 0)

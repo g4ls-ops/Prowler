@@ -1,0 +1,55 @@
+# Uses the app in an Android emulator with a pretend sensor. Run it by hand after bigger changes to the app.
+name: Try the app
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["tests/app/**", ".github/workflows/try-app.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --no-checkout --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - run: gradle assembleRelease
+      - name: Allow the emulator to use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: sudo sh -c 'python3 tests/app/fake_sensor.py 80 > /tmp/sensor.log 2>&1 &'
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: |
+            adb install app/build/outputs/apk/release/app-release.apk
+            python3 tests/app/drive.py shots
+      - if: always()
+        run: |
+          cat /tmp/sensor.log
+          sudo apt-get install -y -q webp > /dev/null
+          for f in shots/*.png; do cwebp -quiet -q 72 -resize 432 0 "$f" -o "${f%.png}.webp"; echo "BEGIN $(basename "${f%.png}")"; base64 -w 3000 "${f%.png}.webp"; echo END; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: shots/*.png

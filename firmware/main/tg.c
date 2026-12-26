@@ -602,6 +602,6 @@ void tg_restart(void)
 void tg_start(void)
 {
     s_q = xQueueCreate(16, sizeof(note_t));
-    xTaskCreate(poll_task, "tg_poll", 8192, NULL, 4, NULL);
-    xTaskCreate(send_task, "tg_send", 8192, NULL, 5, NULL);
+    xTaskCreate(poll_task, "tg_poll", 10240, NULL, 4, NULL);
+    xTaskCreate(send_task, "tg_send", 10240, NULL, 5, NULL);
 }

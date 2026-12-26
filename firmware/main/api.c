@@ -212,6 +212,7 @@ void api_start(void)
     snprintf(s_boot, sizeof(s_boot), "%08" PRIx32 "%08" PRIx32, esp_random(), esp_random());
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.stack_size = 7168;
+    c.max_open_sockets = 4; /* one phone; the rest of the sockets are for Telegram, ping and mDNS */
     c.lru_purge_enable = true;
     httpd_handle_t s;
     ESP_ERROR_CHECK(httpd_start(&s, &c));
