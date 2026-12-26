@@ -33,7 +33,7 @@ def find(text, wait=45):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
         for n in found:
-            if text in (n.get("text"), n.get("content-desc")):
+            if text.lower() in ((n.get("text") or "").lower(), (n.get("content-desc") or "").lower()):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (x0 + x1) // 2, (y0 + y1) // 2
     open(f"{OUT}/9-stuck.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
@@ -82,7 +82,8 @@ tap("ABCD-EFGH-JKLM-NPQR")
 type_in("RQPNMLKJHGFEDCBA")
 tap("Pair")
 find("The key does not match this sensor")
-shot("1-wrong-key")
+if adb("exec-out", "screencap", "-p", raw=True):
+    sys.exit("THE KEY SCREEN CAN BE PHOTOGRAPHED")
 tap("RQPNMLKJHGFEDCBA")
 adb("shell", "input keyevent 123")
 for _ in range(16):
