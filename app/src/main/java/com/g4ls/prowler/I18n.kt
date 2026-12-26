@@ -191,6 +191,7 @@ private val ID: Map<String, String> = mapOf(
     "of the room." to "ruangan.",
     "Put the sensor there" to "Pindahkan sensor ke sana",
     "Now move the real sensor too, then calibrate" to "Sekarang pindahkan sensor aslinya, lalu kalibrasi",
+    "The sensor is already in one of the best spots" to "Sensor sudah di salah satu titik terbaik",
     "Room size" to "Ukuran ruangan",
     "Width" to "Lebar",
     "Length" to "Panjang",

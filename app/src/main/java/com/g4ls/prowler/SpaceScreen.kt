@@ -333,7 +333,11 @@ fun SpaceScreen(s: UiState) {
                 Spacer(Modifier.height(14.dp))
                 val found = spot
                 if (found == null) PrimaryButton("Find the best spot", Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoFixHigh) {
-                    s.scope.launch { spot = withContext(Dispatchers.Default) { Waves.best(Link.room) } }
+                    s.scope.launch {
+                        val here = Link.room
+                        val best = withContext(Dispatchers.Default) { Waves.best(here).takeIf { Waves.floor(here.copy(sensor = it)).seen > Waves.floor(here).seen + 0.03f } }
+                        if (best != null) spot = best else s.toast = "The sensor is already in one of the best spots"
+                    }
                 } else {
                     val then = remember(found, room) { (Waves.floor(room.copy(sensor = found)).seen * 100).roundToInt() }
                     Text(t("The yellow ring sees") + " $then% " + t("of the room."), color = Text1, fontSize = 14.sp)
