@@ -103,6 +103,41 @@ float motion_window_score(const motion_window_t *w)
     return s / (float)(m - 2 * cut);
 }
 
+/* Where subcarrier k (-26..26) sits in a reading. A 64-entry reading holds 0..31 and then -32..-1; others are in order. */
+static int place(int sc, int k)
+{
+    if (sc == 64) return k < 0 ? k + 64 : k;
+    int i = k + sc / 2;
+    return i < 0 || i >= sc ? -1 : i;
+}
+
+bool motion_window_spectrum(const motion_window_t *w, float amp[MOTION_TONES], float dev[MOTION_TONES])
+{
+    if (w->count < MOTION_WIN / 2) return false;
+    for (int t = 0; t < MOTION_TONES; t++) {
+        int i = place(w->sc, t - MOTION_TONES / 2);
+        float s = 0, q = 0, recent = 0;
+        amp[t] = dev[t] = 0;
+        if (i < 0) continue;
+        for (int n = 0; n < w->count; n++) {
+            float v = w->ring[(w->head + MOTION_WIN - 1 - n) % MOTION_WIN][i];
+            s += v;
+            if (n < 8) recent += v;
+        }
+        s /= (float)w->count;
+        for (int n = 0; n < w->count; n++) { float d = w->ring[n][i] - s; q += d * d; }
+        amp[t] = recent / 8.f;
+        dev[t] = sqrtf(q / (float)w->count);
+    }
+    /* The centre and any empty subcarrier take the value between their neighbours */
+    for (int t = 1; t < MOTION_TONES - 1; t++) {
+        if (amp[t] > 0.02f) continue;
+        amp[t] = (amp[t - 1] + amp[t + 1]) / 2.f;
+        dev[t] = (dev[t - 1] + dev[t + 1]) / 2.f;
+    }
+    return true;
+}
+
 void motion_cal_begin(motion_cal_t *c) { c->n = 0; }
 
 void motion_cal_add(motion_cal_t *c, float score)

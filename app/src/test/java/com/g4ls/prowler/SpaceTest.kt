@@ -1,0 +1,58 @@
+package com.g4ls.prowler
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.sqrt
+
+class SpaceTest {
+    @Test fun zoneFollowsItsDefinition() {
+        for (n in listOf(1, 3, 12)) for (d in listOf(1f, 4f, 9f)) {
+            val (a, b) = Waves.zone(n, d, 2437)
+            // The widest point is b away from the middle: its detour is n half waves
+            val detour = 2 * sqrt(d * d / 4 + b * b) - d
+            assertEquals(n * Waves.wavelength(2437) / 2, detour, 0.003f)
+            assertTrue(a > d / 2)
+        }
+        assertEquals(0.123f, Waves.wavelength(2437), 0.001f)
+    }
+
+    @Test fun peopleNearTheLinkAreSeenBest() {
+        val r = Room()
+        val mid = (r.router + r.sensor) * 0.5f
+        assertTrue(Waves.echo(mid, r.router, r.sensor) > Waves.echo(P3(3.8f, 0.2f, 1.1f), r.router, r.sensor))
+        val f = Waves.floor(r)
+        assertEquals(f.cols * f.rows, f.echo.size)
+        assertTrue(f.seen in 0.3f..1f)
+    }
+
+    @Test fun bestSpotIsInTheRoomAndNotWorse() {
+        for (r in listOf(Room(), Room(3f, 3f), Room(8f, 6f, P3(-1.5f, 2f, 1f), P3(1f, 1f, 1f)), Room(2f, 2f, P3(1f, 1f, 2f), P3(1f, 2f, 1f)))) {
+            val p = Waves.best(r)
+            assertTrue("$p", p.x in 0f..r.w && p.y in 0f..r.l)
+        }
+        val poor = Room(sensor = P3(0.9f, 0.4f, 1f))
+        assertTrue(Waves.floor(poor.copy(sensor = Waves.best(poor))).seen > Waves.floor(poor).seen)
+    }
+
+    @Test fun roomSurvivesStorage() {
+        val r = Room(6.5f, 3.2f, P3(-1f, 1f, 2f), P3(6f, 3f, 0.8f))
+        assertEquals(r, Room.of(r.text()))
+        for (bad in listOf("", "1 2 3", "NaN 1 1 1 1 1 1 1", "0 0 0 0 0 0 0 0", "x y z")) assertEquals(Room(), Room.of(bad))
+    }
+
+    @Test fun everythingStaysInThePicture() {
+        for (r in listOf(Room(), Room(12f, 2f), Room(2f, 12f, P3(-2f, 14f, 2.5f), P3(2f, 0f, 0f)))) for (i in 0..40) {
+            val cam = Camera(r, i * 0.16f, 0.52f, 1000f, 700f)
+            for (x in listOf(0f, r.w)) for (y in listOf(0f, r.l)) for (z in listOf(0f, r.h)) {
+                val (sx, sy) = cam.see(P3(x, y, z))
+                assertTrue("$r turn $i: $sx $sy", sx in -60f..1060f && sy in -60f..760f)
+            }
+        }
+    }
+
+    @Test fun readsSpectrumRows() {
+        val b = Tones.bytes((0 until 53).joinToString("") { "%02x".format(it * 4) })
+        assertEquals(53, b.size); assertEquals(208, b[52])
+        assertEquals(2437f, Tones.mhz(2437, 26), 0f); assertEquals(2428.875f, Tones.mhz(2437, 0), 0.001f)
+    }
+}

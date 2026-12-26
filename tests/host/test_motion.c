@@ -105,6 +105,19 @@ int main(void)
     CHECK(motion_cal_end(&c, &bad) == CAL_NOISY, "a walk during calibration was not noticed");
     CHECK(fabsf(bad.base - good.base) < 0.35f * good.base, "baseline %f vs %f", bad.base, good.base);
     motion_cal_begin(&c); CHECK(motion_cal_end(&c, &bad) == CAL_NO_DATA, "empty calibration");
+    /* The spectrum puts every subcarrier at its own frequency, for both layouts */
+    for (int layout = 0; layout < 2; layout++) {
+        int n = layout ? 53 : 64;
+        int8_t iq[128] = {0};
+        for (int k = -26; k <= 26; k++) { int at = layout ? k + 26 : (k + 64) % 64; iq[2 * at + 1] = (int8_t)(k == 0 ? 0 : 60 + k); }
+        motion_window_reset(&w);
+        float a[MOTION_TONES], d[MOTION_TONES];
+        CHECK(!motion_window_spectrum(&w, a, d), "a spectrum without data");
+        for (int i = 0; i < 80; i++) motion_window_add(&w, iq, (size_t)(2 * n), 0);
+        CHECK(motion_window_spectrum(&w, a, d), "no spectrum");
+        for (int t = 1; t < MOTION_TONES; t++) CHECK(a[t] > a[t - 1], "layout %d: subcarrier %d out of order", layout, t - 26);
+        CHECK(d[10] < 1e-3f, "a still signal wobbles");
+    }
     /* Bad input */
     int8_t z[128] = {0}; motion_window_reset(&w);
     CHECK(!motion_window_add(&w, z, 128, 4), "all zeros accepted");

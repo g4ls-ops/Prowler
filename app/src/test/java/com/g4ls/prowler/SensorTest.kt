@@ -26,6 +26,7 @@ private class Board {
         if (headers["X-Prowler-S"] != Sensor.sign(KEY, boot, method, path, n, body.toByteArray())) return Triple(401, "{}", "")
         if (n.toLong() <= last) return Triple(409, "{}", "")
         last = n.toLong()
+        if (path.startsWith("/api/spectrum")) return Triple(404, "Nothing matches the given URI", "")
         val out = if (path.startsWith("/api/events")) {
             val list = movements.filter { (it[0] as Long) > path.substringAfter('=').toLong() }.take(60)
             """{"events":$list,"more":${list.size == 60}}"""
@@ -90,6 +91,8 @@ class SensorTest {
     }
 
     @Test fun refusesAForgedAnswer() { board.forge = true; assertThrows(WrongKey::class.java) { sensor.status() } }
+
+    @Test fun noticesOldFirmware() { assertThrows(TooOld::class.java) { sensor.spectrum(0) } }
 
     @Test fun staysOnTheHomeNetwork() { assertThrows(java.io.IOException::class.java) { Sensor("8.8.8.8", KEY) { board.open(it) } } }
 

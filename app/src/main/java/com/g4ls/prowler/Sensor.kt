@@ -36,6 +36,9 @@ data class Status(
 /** One movement. Times in seconds since 1970. */
 data class Movement(val start: Long, val secs: Int, val peak: Int, val armed: Boolean)
 
+/** The sensor runs a firmware from before this request existed. */
+class TooOld : IOException("The sensor needs newer firmware")
+
 class WrongKey : IOException("The key does not match this sensor")
 
 /** Talks to one sensor over the home network. Every request and every answer is signed with the key; see docs/API.md. */
@@ -74,6 +77,13 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
         }
     }
 
+    /** Rows of the spectrum after tick `since`, and the middle of the channel in MHz. */
+    fun spectrum(since: Long): Pair<List<Tones>, Int> {
+        val j = signed("GET", "/api/spectrum?since=$since", null)
+        val a = j.getJSONArray("rows")
+        return List(a.length()) { a.getJSONObject(it).run { Tones(getLong("tick"), Tones.bytes(getString("amp")), Tones.bytes(getString("dev"))) } } to j.getInt("mhz")
+    }
+
     fun command(cmd: String, vararg args: Pair<String, Int>): Status {
         val j = JSONObject().put("cmd", cmd)
         for ((k, v) in args) j.put(k, v)
@@ -101,6 +111,7 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
                 continue
             }
             if (r.code == 401) throw WrongKey()
+            if (r.code == 404) throw TooOld()
             throw IOException("The sensor answered ${r.code}")
         }
         throw IOException("The sensor did not accept the request")

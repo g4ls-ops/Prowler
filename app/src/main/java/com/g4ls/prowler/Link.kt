@@ -45,6 +45,16 @@ object Link {
     var movements by mutableStateOf<List<Movement>>(emptyList())
         private set
 
+    /** The room as drawn on the Space page. */
+    var room by mutableStateOf(Room())
+    /** Ten seconds of the spectrum, oldest first; empty unless the Space page is open. */
+    var spectrum by mutableStateOf<List<Tones>>(emptyList())
+        private set
+    var spectrumMhz by mutableStateOf(0)
+        private set
+    var oldFirmware by mutableStateOf(false)
+        private set
+
     lateinit var store: Store
         private set
     private lateinit var app: Context
@@ -64,6 +74,7 @@ object Link {
         store = Store(app)
         log = Log(app)
         Look.load(store)
+        room = Room.of(store.room)
         movements = log.since(cutoff())
     }
 
@@ -149,6 +160,26 @@ object Link {
 
     /** Asks the sensor how things are. Returns null when it can't be reached. */
     suspend fun poll(): Status? = talk { it.status() }
+
+    suspend fun pollSpectrum() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val s = sensor
+            if (status == null || s == null) { spectrum = emptyList(); return@withLock }
+            // After a restart the sensor counts from zero again
+            val old = spectrum.takeIf { it.isEmpty() || it.last().tick <= ticks + 8 } ?: emptyList()
+            try {
+                val (rows, mhz) = s.spectrum(old.lastOrNull()?.tick ?: 0)
+                spectrum = (old + rows).takeLast(40)
+                if (mhz > 0) spectrumMhz = mhz
+                oldFirmware = false
+            } catch (e: TooOld) {
+                oldFirmware = true
+            } catch (e: IOException) { // the status loop notices and says so
+            } catch (e: org.json.JSONException) {
+            } catch (e: RuntimeException) { // a damaged row
+            }
+        }
+    }
 
     /** Sends a command; the answer is the new status. */
     suspend fun command(cmd: String, vararg args: Pair<String, Int>): Boolean = talk { it.command(cmd, *args) } != null

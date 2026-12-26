@@ -38,11 +38,24 @@ def status():
     tr = [level(t - (39 - i) / 4) for i in range(40)]
     moving = max(tr[-12:]) >= 50
     cal = 0 < t - S["cal"] < 12
-    return dict(id="A1B2", version="1.0.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
+    return dict(id="A1B2", version="1.1.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
                 motion_s=int(max(0, (t - T0) % 40 - 26)) + 1 if moving else 0, armed=S["armed"], arm_in=max(0, int(S["arm_at"] - t)) if S["armed"] else 0,
                 snooze=max(0, int(S["snooze"] - t)), calibrating=cal, cal_pct=int((t - S["cal"]) * 8) if cal else 100, cal_noisy=False, level=tr[-1], sensitivity=S["sens"],
                 pps=48, rssi=-55, channel=6, buzzer=True, tracking=max(0, int(S["track"] - t)), sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
                 ticks=int((t - T0) * 4) + 1000, trace=tr)
+
+
+def spectrum(since):
+    """A channel with two dips; somebody walking makes one of them wander."""
+    now = int((time.time() - T0) * 4) + 1000
+    rows = []
+    for k in range(max(since + 1, now - 11), now + 1):
+        v = level(T0 + (k - 1000) / 4) / 100
+        dip = 17 + 9 * v * math.sin(k * .9)
+        amp = [80 * (1.15 - .75 * math.exp(-((i - dip) / 5) ** 2) - .4 * math.exp(-((i - 41) / 4) ** 2) + .02 * random.random()) for i in range(53)]
+        dev = [30 + 12 * random.random() + 260 * max(0, v - .12) * math.exp(-((i - 17) / 11) ** 2) for i in range(53)]
+        rows.append(dict(tick=k, amp="".join("%02x" % min(255, int(a)) for a in amp), dev="".join("%02x" % min(255, int(d)) for d in dev)))
+    return dict(mhz=2437, rows=rows)
 
 
 def sign(method, path, n, body):
@@ -72,13 +85,15 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/hello":
-            return self.out(200, dict(app="prowler", id="A1B2", version="1.0.0", boot=BOOT))
+            return self.out(200, dict(app="prowler", id="A1B2", version="1.1.0", boot=BOOT))
         n = self.ok()
         if not n:
             return
         if self.path == "/api/status":
             return self.out(200, status(), n)
         since = int(self.path.split("since=")[1])
+        if self.path.startswith("/api/spectrum"):
+            return self.out(200, spectrum(since), n)
         page = [e for e in EV if e[0] > since][:60]
         self.out(200, dict(events=page, more=len(page) == 60), n)
 

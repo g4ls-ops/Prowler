@@ -45,6 +45,10 @@ class Store(context: Context) {
     var armed: Boolean
         get() = prefs.getBoolean("armed", false)
         set(v) = prefs.edit().putBoolean("armed", v).apply()
+    /** Size of the room and where router and sensor stand, see Room.text. */
+    var room: String
+        get() = prefs.getString("room", "").orEmpty()
+        set(v) = prefs.edit().putString("room", v).apply()
     /** When the sensor last answered, in milliseconds. */
     var seen: Long
         get() = prefs.getLong("seen", 0)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Space page: the room in 3D with router, sensor and the zone the signal sees, a floor plan to drag them on, and a search for the best spot.
+- Frequencies: ten seconds of signal strength on all 53 subcarriers, live from the sensor (needs firmware 1.1.0).
+- The flasher keeps Wi-Fi, Telegram and calibration when it updates a sensor.
+
 ## 1.0.0
 
 First version.

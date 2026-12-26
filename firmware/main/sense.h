@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "motion.h"
+
 #define TRACE_LEN 40 /* levels of the last ten seconds */
 #define ARM_DELAY_S 60
 
@@ -23,7 +25,17 @@ typedef struct {
     uint8_t trace[TRACE_LEN]; /* oldest first */
 } sense_state_t;
 
+#define SPECTRUM_ROWS 12 /* three seconds */
+
+typedef struct {
+    uint32_t tick;
+    uint8_t amp[MOTION_TONES]; /* strength, 80 = average */
+    uint8_t dev[MOTION_TONES]; /* wobble, in thousandths of the average */
+} spectrum_row_t;
+
 void sense_start(void);
+/** Rows newer than `since`, oldest first. Rows are only made while somebody keeps asking. */
+int sense_spectrum(uint32_t since, spectrum_row_t out[SPECTRUM_ROWS]);
 void sense_get(sense_state_t *out);
 /** Signal of the router right now in dBm, smoothed over a few packets. 0 = unknown. */
 int sense_rssi(void);

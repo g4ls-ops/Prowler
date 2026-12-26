@@ -66,6 +66,8 @@ fun HomeScreen(s: UiState) {
             }
         }
         item { if (st != null) LiveCard(s, st) else AwayCard(s) }
+        item { Section("Space", t("Open")) { s.space = true } }
+        item { SpaceCard { s.space = true } }
         item { Section("Today") }
         item { TodayCard() }
         item { Section("Quick actions") }

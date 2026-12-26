@@ -15,6 +15,7 @@
 #define MOTION_WIN 64      /* readings in the window */
 #define MOTION_CAL_MAX 160 /* scores kept during calibration */
 #define MOTION_TRIGGER 50  /* level at which motion starts */
+#define MOTION_TONES 53    /* subcarriers -26..26, the ones that carry signal */
 
 typedef struct {
     float ring[MOTION_WIN][MOTION_SC];
@@ -49,6 +50,9 @@ void motion_window_reset(motion_window_t *w);
 bool motion_window_add(motion_window_t *w, const int8_t *iq, size_t len, size_t skip);
 /** Wobble of the subcarriers over the window, or a negative number while there is too little data. */
 float motion_window_score(const motion_window_t *w);
+
+/** Strength and wobble of every subcarrier, lowest frequency first, 312.5 kHz apart around the channel's centre. False while there is too little data. */
+bool motion_window_spectrum(const motion_window_t *w, float amp[MOTION_TONES], float dev[MOTION_TONES]);
 
 void motion_cal_begin(motion_cal_t *c);
 void motion_cal_add(motion_cal_t *c, float score);

@@ -21,6 +21,7 @@ The answer has its own `X-Prowler-S` over `boot \n answer \n path with query \n 
 |---|---|
 | `GET /api/status` | State, signal, settings, and `trace`: the levels of the last ten seconds, four a second. 50 is the threshold. `ticks` counts levels since the start. |
 | `GET /api/events?since=N` | Up to 60 movements after number N, oldest first: `[number, start, seconds, peak, armed]`. `more` says whether to ask again. |
+| `GET /api/spectrum?since=T` | Since 1.1.0. Up to 12 rows newer than tick T, four a second: strength (`amp`, 80 = average) and wobble (`dev`, thousandths) of the 53 subcarriers around `mhz`, lowest first, 312.5 kHz apart, as hex bytes. Rows are made while somebody asks at least every five seconds, so the first answer is empty. |
 | `POST /api/command` | Runs `{"cmd": ...}` and answers with the status. |
 
 Commands: `arm` (`delay`), `disarm`, `snooze` (`seconds`), `calibrate` (`delay`), `sensitivity` (`value` 1 to 10), `sound` (`on`), `summary` (`on`), `find`, `track` (`seconds`: beeps that speed up with the router's signal), `clear`.

@@ -48,6 +48,10 @@ static sense_state_t S;
 static int64_t s_arm_at, s_snooze_until, s_cal_at; /* microseconds since boot, 0 = none */
 static bool s_cal_running;
 
+static spectrum_row_t s_rows[SPECTRUM_ROWS];
+static int s_row_n;               /* rows made since boot */
+static volatile int64_t s_asked;  /* when a phone last wanted the spectrum */
+
 #define LOCK() xSemaphoreTake(s_lock, portMAX_DELAY)
 #define UNLOCK() xSemaphoreGive(s_lock)
 
@@ -228,6 +232,22 @@ static void sense_task(void *arg)
             history_flush(false);
         }
 
+        if (now - s_asked < 5000000 && s_asked) {
+            float amp[MOTION_TONES], dev[MOTION_TONES];
+            if (silent_s < 3 && motion_window_spectrum(&s_win, amp, dev)) {
+                LOCK();
+                spectrum_row_t *row = &s_rows[s_row_n % SPECTRUM_ROWS];
+                row->tick = S.ticks + 1;
+                for (int i = 0; i < MOTION_TONES; i++) {
+                    float a = amp[i] * 80.f, d = dev[i] * 1000.f;
+                    row->amp[i] = a > 255 ? 255 : (uint8_t)a;
+                    row->dev[i] = d > 255 ? 255 : (uint8_t)d;
+                }
+                s_row_n++;
+                UNLOCK();
+            }
+        }
+
         float score = silent_s >= 3 ? -1.f : motion_window_score(&s_win);
 
         if (S.calibrating) {
@@ -304,6 +324,19 @@ void sense_get(sense_state_t *out)
     LOCK();
     *out = S;
     UNLOCK();
+}
+
+int sense_spectrum(uint32_t since, spectrum_row_t out[SPECTRUM_ROWS])
+{
+    s_asked = esp_timer_get_time();
+    int n = 0;
+    LOCK();
+    for (int i = s_row_n > SPECTRUM_ROWS ? s_row_n - SPECTRUM_ROWS : 0; i < s_row_n; i++) {
+        const spectrum_row_t *r = &s_rows[i % SPECTRUM_ROWS];
+        if (r->tick > since) out[n++] = *r;
+    }
+    UNLOCK();
+    return n;
 }
 
 int sense_rssi(void) { return esp_timer_get_time() - s_rssi_at > 2000000 ? 0 : s_rssi16 / 16; }

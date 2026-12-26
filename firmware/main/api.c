@@ -169,6 +169,35 @@ static esp_err_t get_events(httpd_req_t *r)
     return answer(r, j, nr);
 }
 
+static void hex(const uint8_t *v, char out[MOTION_TONES * 2 + 1])
+{
+    for (int i = 0; i < MOTION_TONES; i++) sprintf(out + 2 * i, "%02x", v[i]);
+}
+
+static esp_err_t get_spectrum(httpd_req_t *r)
+{
+    char nr[24], q[48] = "", v[16] = "", text[MOTION_TONES * 2 + 1];
+    if (!allowed(r, "GET", "", 0, nr)) return ESP_OK;
+    if (httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK) httpd_query_key_value(q, "since", v, sizeof(v));
+    static spectrum_row_t rows[SPECTRUM_ROWS];
+    int n = sense_spectrum((uint32_t)strtoul(v, NULL, 10), rows);
+    uint8_t ch = 0;
+    net_ap(NULL, &ch, NULL);
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddNumberToObject(j, "mhz", ch == 14 ? 2484 : ch ? 2407 + 5 * ch : 0);
+    cJSON *a = cJSON_AddArrayToObject(j, "rows");
+    for (int i = 0; i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "tick", rows[i].tick);
+        hex(rows[i].amp, text);
+        cJSON_AddStringToObject(o, "amp", text);
+        hex(rows[i].dev, text);
+        cJSON_AddStringToObject(o, "dev", text);
+        cJSON_AddItemToArray(a, o);
+    }
+    return answer(r, j, nr);
+}
+
 static int num(const cJSON *a, const char *k, int fallback)
 {
     const cJSON *v = cJSON_GetObjectItem(a, k);
@@ -223,6 +252,7 @@ void api_start(void)
         {.uri = "/api/hello", .method = HTTP_GET, .handler = get_hello},
         {.uri = "/api/status", .method = HTTP_GET, .handler = get_status},
         {.uri = "/api/events", .method = HTTP_GET, .handler = get_events},
+        {.uri = "/api/spectrum", .method = HTTP_GET, .handler = get_spectrum},
         {.uri = "/api/command", .method = HTTP_POST, .handler = post_command},
     };
     for (size_t i = 0; i < sizeof(u) / sizeof(u[0]); i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));

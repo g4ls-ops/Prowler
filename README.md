@@ -30,6 +30,8 @@ To keep updating the app without uninstalling it, add the secrets `KEYSTORE_B64`
 
 On the OUI-SPY, **Signal beeps** (in the app and the bot) helps to find a good place: carry the board around, and the buzzer speeds up as the router gets closer. While the guard is on, movement beeps too, faster when it is stronger.
 
+Open **Space** in the app to see the room in 3D, how well each part of it is seen, and where the sensor would see most. It is a calculation from distance and frequency; it does not know walls and furniture, and it does not show where a person is.
+
 The board learns the room by itself after its first connection. Calibrate again after moving the board, the router or large furniture.
 
 ## What it can and cannot do

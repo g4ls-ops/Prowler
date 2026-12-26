@@ -451,10 +451,18 @@ async function flash() {
   try {
     if ($("eraseAll").checked) { setStatus("status", "Erasing flash.", "busy"); await loader.eraseFlash(); }
     setStatus("status", "Writing " + image.name + ".", "busy");
+    // The settings live at 0x9000 to 0xd000 (firmware/partitions.csv). The image has only filler there: step over it, so an update keeps them.
+    const keep = !$("eraseAll").checked && image.bytes.length > 0xd000 && image.bytes.subarray(0x9000, 0xd000).every((b) => b === 0xff);
+    const parts = keep ? [{ data: image.bytes.subarray(0, 0x9000), address: 0x0 }, { data: image.bytes.subarray(0xd000), address: 0xd000 }] : [{ data: image.bytes, address: 0x0 }];
     await loader.writeFlash({
-      fileArray: [{ data: image.bytes, address: 0x0 }],
+      fileArray: parts,
       flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
-      reportProgress: (_i, written, total) => { setProgress(written / total); setStatus("status", "Writing " + Math.round(written / total * 100) + "%", "busy"); },
+      reportProgress: (i, written, total) => {
+        // written and total count compressed bytes of one part
+        const before = parts.slice(0, i).reduce((n, p) => n + p.data.length, 0), all = parts.reduce((n, p) => n + p.data.length, 0);
+        const f = (before + parts[i].data.length * written / total) / all;
+        setProgress(f); setStatus("status", "Writing " + Math.round(f * 100) + "%", "busy");
+      },
       calculateMD5Hash: (bytes) => md5(bytes),
     });
     setProgress(1);
