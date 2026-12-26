@@ -12,7 +12,16 @@ jobs:
     name: Detector tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - &code
+        name: Get the code
+        # This repository uses SHA-256 commits, which actions/checkout@v4 cannot fetch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory '*'
+          git clone -q --no-checkout --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
       - run: make -C tests/host
 
   firmware:
@@ -27,12 +36,11 @@ jobs:
           - { variant: s3, target: esp32s3 }
           - { variant: c5, target: esp32c5 }
     steps:
-      - uses: actions/checkout@v4
+      - *code
       - name: Build
         shell: bash
         working-directory: firmware
         run: |
-          git config --global --add safe.directory '*'
           source "$IDF_PATH/export.sh" > /dev/null
           V=${{ matrix.variant }}; B=build_$V
           OPT=(-B "$B" -D SDKCONFIG="$B/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.variant.$V")
@@ -53,7 +61,7 @@ jobs:
     env:
       APP: Prowler
     steps:
-      - uses: actions/checkout@v4
+      - *code
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -95,3 +103,28 @@ jobs:
             Prowler.apk
             Prowler.apk.sha256
             Prowler-signature.txt
+
+  flasher:
+    name: Flasher page
+    needs: [firmware]
+    runs-on: ubuntu-24.04
+    steps:
+      - *code
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: fw
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build one offline page with the firmware inside
+        run: |
+          mkdir -p /tmp/esptool out && ( cd /tmp/esptool && npm pack esptool-js@0.7.1 > /dev/null && tar xzf esptool-js-0.7.1.tgz )
+          VER=$(grep -oP 'set\(PROJECT_VER "\K[^"]+' firmware/CMakeLists.txt)
+          python3 flasher/build_flasher.py --esptool /tmp/esptool/package/bundle.js --firmware-dir fw \
+            --out out/prowler-flasher.html --version "$VER" --commit "$GITHUB_SHA"
+          cp /tmp/esptool/package/LICENSE out/esptool-js-LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prowler-flasher
+          path: out
