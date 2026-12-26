@@ -2,3 +2,5 @@ out/
 *.jks
 *.apk
 .DS_Store
+tests/host/test_motion
+__pycache__/
