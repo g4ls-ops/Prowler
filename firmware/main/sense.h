@@ -1,0 +1,33 @@
+/* The sensor: asks the router for readings, detects motion, keeps armed state. */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define TRACE_LEN 40 /* levels of the last ten seconds */
+#define ARM_DELAY_S 60
+
+typedef struct {
+    bool sensing;      /* readings arrive and the room is calibrated */
+    bool calibrating;
+    bool cal_noisy;    /* something moved during the last calibration */
+    bool motion;
+    bool armed;        /* on, or counting down */
+    int arm_in;        /* seconds until the guard starts, 0 = it is on */
+    int snooze;        /* seconds alerts stay quiet */
+    int cal_pct;
+    int level;         /* 0..100, 50 = motion */
+    int peak;          /* highest level of the current motion */
+    int pps;           /* readings per second */
+    int motion_s;      /* how long the current motion lasts */
+    uint32_t ticks;    /* evaluations since boot, four a second */
+    uint8_t trace[TRACE_LEN]; /* oldest first */
+} sense_state_t;
+
+void sense_start(void);
+void sense_get(sense_state_t *out);
+void sense_arm(int delay_s);
+void sense_disarm(void);
+void sense_snooze(int seconds);
+void sense_set_sensitivity(int v);
+/** Waits delay_s so people can leave the room, then learns it for 30 seconds. */
+void sense_calibrate(int delay_s);

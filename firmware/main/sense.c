@@ -1,0 +1,348 @@
+#include "sense.h"
+
+#include <string.h>
+#include <time.h>
+
+#include "board.h"
+#include "cfg.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "history.h"
+#include "motion.h"
+#include "net.h"
+#include "ping/ping_sock.h"
+#include "sdkconfig.h"
+#include "tg.h"
+
+static const char *TAG = "sense";
+
+#define EVAL_MS 250
+#define CAL_EVALS 120                 /* 30 s */
+#define BLIND_AFTER_S 120
+#define STUCK_AFTER_S 600
+#define READING_BYTES (MOTION_SC * 2)
+
+typedef struct {
+    uint8_t cls;  /* kind of packet: each has its own signal shape */
+    uint8_t skip;
+    uint8_t len;
+    int8_t iq[READING_BYTES];
+} reading_t;
+
+static QueueHandle_t s_q;
+static SemaphoreHandle_t s_lock;
+static uint8_t s_bssid[6], s_mac[6];
+static motion_window_t s_win; /* 17 KB, so not on a stack */
+static motion_cal_t s_cal;
+static motion_detector_t s_det;
+static sense_state_t S;
+static int64_t s_arm_at, s_snooze_until, s_cal_at; /* microseconds since boot, 0 = none */
+static bool s_cal_running;
+
+#define LOCK() xSemaphoreTake(s_lock, portMAX_DELAY)
+#define UNLOCK() xSemaphoreGive(s_lock)
+
+/* Runs in the Wi-Fi task: copy and leave */
+static void on_csi(void *ctx, wifi_csi_info_t *i)
+{
+    (void)ctx;
+    if (i == NULL || i->buf == NULL || i->len < 32) return;
+    if (memcmp(i->mac, s_bssid, 6) != 0 || memcmp(i->dmac, s_mac, 6) != 0) return;
+    reading_t r;
+    r.len = i->len > READING_BYTES ? READING_BYTES : (uint8_t)i->len;
+    r.skip = i->first_word_invalid ? 4 : 0;
+#if CONFIG_IDF_TARGET_ESP32C5
+    r.cls = (uint8_t)i->rx_ctrl.cur_bb_format;
+#else
+    r.cls = (uint8_t)(i->rx_ctrl.sig_mode | i->rx_ctrl.cwb << 2 | (i->rx_ctrl.stbc ? 8 : 0));
+#endif
+    memcpy(r.iq, i->buf, r.len);
+    xQueueSend(s_q, &r, 0);
+}
+
+static void csi_on(void)
+{
+    esp_wifi_get_mac(WIFI_IF_STA, s_mac);
+#if CONFIG_IDF_TARGET_ESP32C5
+    wifi_csi_config_t c = {
+        .enable = 1,
+        .acquire_csi_legacy = 1,
+        .acquire_csi_force_lltf = 1, /* the same 53 subcarriers for every kind of packet */
+        .acquire_csi_ht20 = 1,
+        .acquire_csi_su = 1,
+        .val_scale_cfg = 0,
+    };
+#else
+    wifi_csi_config_t c = {
+        .lltf_en = true,
+        .htltf_en = false,
+        .stbc_htltf2_en = false,
+        .ltf_merge_en = true,
+        .channel_filter_en = false,
+        .manu_scale = false,
+    };
+#endif
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_csi_config(&c));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_csi_rx_cb(on_csi, NULL));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_csi(true));
+}
+
+static esp_ping_handle_t s_ping;
+static uint32_t s_ping_gw;
+
+/* The router answers each ping, and every answer carries a reading */
+static void ping_follow(void)
+{
+    uint32_t gw = net_online() ? net_gateway() : 0;
+    if (gw == s_ping_gw) return;
+    if (s_ping) {
+        esp_ping_stop(s_ping);
+        esp_ping_delete_session(s_ping);
+        s_ping = NULL;
+    }
+    s_ping_gw = gw;
+    if (gw == 0) return;
+    esp_ping_config_t pc = ESP_PING_DEFAULT_CONFIG();
+    pc.count = ESP_PING_COUNT_INFINITE;
+    pc.interval_ms = 1000 / CONFIG_PROWLER_PING_HZ;
+    pc.timeout_ms = 100;
+    pc.data_size = 1;
+    pc.task_stack_size = 3072;
+    ip_addr_set_ip4_u32(&pc.target_addr, gw);
+    esp_ping_callbacks_t cb = {0};
+    if (esp_ping_new_session(&pc, &cb, &s_ping) == ESP_OK) esp_ping_start(s_ping);
+    else s_ping_gw = 0; /* try again on the next round */
+}
+
+/* A different router or channel looks like a different room */
+static void follow_ap(void)
+{
+    uint8_t b[6], ch;
+    if (!net_ap(b, &ch, NULL)) return;
+    if (memcmp(b, s_bssid, 6) != 0) memcpy(s_bssid, b, 6);
+    LOCK();
+    bool known = g_cfg.cal_ok && g_cfg.cal_channel == ch && memcmp(g_cfg.cal_bssid, b, 6) == 0;
+    if (!known && !S.calibrating) {
+        S.calibrating = true;
+        S.cal_pct = 0;
+        s_cal_running = false;
+        s_cal_at = esp_timer_get_time() + 5000000;
+    }
+    UNLOCK();
+}
+
+static void start_event(uint32_t start) { tg_notify(N_MOTION, start, 0, 0); }
+
+static void finish_calibration(void)
+{
+    motion_baseline_t b;
+    motion_cal_result_t r = motion_cal_end(&s_cal, &b);
+    s_cal_running = false;
+    if (r == CAL_NO_DATA) { /* the router was silent: try again */
+        s_cal_at = esp_timer_get_time() + 10000000;
+        return;
+    }
+    uint8_t mac[6], ch;
+    if (!net_ap(mac, &ch, NULL)) { s_cal_at = esp_timer_get_time() + 10000000; return; }
+    LOCK();
+    g_cfg.cal = b;
+    g_cfg.cal_ok = 1;
+    g_cfg.cal_channel = ch;
+    memcpy(g_cfg.cal_bssid, mac, 6);
+    motion_detector_init(&s_det, b, g_cfg.sensitivity);
+    S.calibrating = false;
+    S.cal_pct = 100;
+    S.cal_noisy = r == CAL_NOISY;
+    UNLOCK();
+    ESP_LOGI(TAG, "calibrated: base %.4f sigma %.4f%s", b.base, b.sigma, r == CAL_NOISY ? ", noisy" : "");
+    cfg_save();
+    tg_notify(N_CALIBRATED, r == CAL_NOISY, 0, 0);
+}
+
+static void sense_task(void *arg)
+{
+    (void)arg;
+    reading_t r;
+    uint16_t kinds[16] = {0};
+    uint8_t kind = 0xFF;
+    int got = 0, second = 0, silent_s = 0;
+    bool told_blind = false, told_stuck = false, alerted = false;
+    int64_t motion_us = 0;
+    uint32_t motion_at = 0;
+    bool motion_armed = false;
+    int64_t last = esp_timer_get_time();
+
+    csi_on();
+    for (;;) {
+        int64_t until = last + EVAL_MS * 1000;
+        for (;;) {
+            int64_t left = until - esp_timer_get_time();
+            if (left <= 0) break;
+            if (xQueueReceive(s_q, &r, pdMS_TO_TICKS(left / 1000 + 1)) != pdTRUE) continue;
+            got++;
+            kinds[r.cls & 15]++;
+            if (kind == 0xFF) kind = r.cls & 15;
+            if ((r.cls & 15) == kind) motion_window_add(&s_win, r.iq, r.len, r.skip);
+        }
+        int64_t now = esp_timer_get_time();
+        int dt = (int)((now - last) / 1000);
+        last = now;
+
+        if (++second == 4) {
+            second = 0;
+            /* Stay with the most common kind of packet; mixing them would look like motion */
+            int best = 0;
+            for (int i = 1; i < 16; i++) if (kinds[i] > kinds[best]) best = i;
+            if (kinds[best] > 0 && best != kind && kinds[best] > 2 * kinds[kind & 15]) {
+                kind = (uint8_t)best;
+                motion_window_reset(&s_win);
+            }
+            memset(kinds, 0, sizeof(kinds));
+            LOCK();
+            S.pps = got;
+            UNLOCK();
+            silent_s = got < 5 ? silent_s + 1 : 0;
+            if (silent_s == 3) motion_window_reset(&s_win);
+            got = 0;
+            ping_follow();
+            follow_ap();
+            history_flush(false);
+        }
+
+        float score = silent_s >= 3 ? -1.f : motion_window_score(&s_win);
+
+        if (S.calibrating) {
+            if (!s_cal_running && now >= s_cal_at) {
+                motion_cal_begin(&s_cal);
+                s_cal_running = true;
+            } else if (s_cal_running) {
+                motion_cal_add(&s_cal, score);
+                LOCK();
+                S.cal_pct = s_cal.n * 100 / CAL_EVALS;
+                UNLOCK();
+                if (s_cal.n >= CAL_EVALS) finish_calibration();
+                else if (silent_s > 20) { s_cal_running = false; s_cal_at = now + 10000000; }
+            }
+        }
+
+        LOCK();
+        bool ready = g_cfg.cal_ok && !S.calibrating && score >= 0;
+        bool was = S.motion;
+        bool moving = ready ? motion_detector_step(&s_det, score, dt) : (was && !S.calibrating && silent_s < 10);
+        bool guard = S.armed && (s_arm_at == 0 || now >= s_arm_at);
+        if (guard && s_arm_at) { s_arm_at = 0; board_play(SND_ARMED); }
+        if (s_snooze_until && now >= s_snooze_until) s_snooze_until = 0;
+        bool quiet = s_snooze_until != 0;
+        S.sensing = ready;
+        S.motion = moving;
+        S.level = ready ? s_det.level : 0;
+        S.ticks++;
+        memmove(S.trace, S.trace + 1, TRACE_LEN - 1);
+        S.trace[TRACE_LEN - 1] = (uint8_t)S.level;
+        if (moving && !was) { motion_us = now; motion_at = (uint32_t)time(NULL); S.peak = 0; motion_armed = false; alerted = false; told_stuck = false; }
+        if (moving && S.level > S.peak) S.peak = S.level;
+        if (moving && guard) motion_armed = true;
+        int secs = moving || was ? (int)((now - motion_us) / 1000000) : 0;
+        S.motion_s = moving ? secs : 0;
+        int peak = S.peak;
+        S.arm_in = S.armed && s_arm_at ? (int)((s_arm_at - now) / 1000000) + 1 : 0;
+        S.snooze = s_snooze_until ? (int)((s_snooze_until - now) / 1000000) + 1 : 0;
+        UNLOCK();
+
+        if (moving && guard && !quiet && !alerted) {
+            alerted = true;
+            board_play(SND_MOTION);
+            start_event(motion_at);
+        }
+        if (moving && !told_stuck && secs >= STUCK_AFTER_S) {
+            told_stuck = true;
+            tg_notify(N_STUCK, (uint32_t)secs, 0, 0);
+        }
+        if (was && !moving) {
+            /* The detector waits four quiet seconds before it says "over"; they are not part of the motion */
+            int real = secs > 5 ? secs - 4 : 1;
+            if (motion_at > 1700000000) history_add(motion_at, (uint32_t)real, (uint8_t)peak, motion_armed);
+            if (alerted) tg_notify(N_MOTION_END, motion_at, (uint32_t)real, (uint32_t)peak);
+        }
+        if (guard && net_online() && silent_s >= BLIND_AFTER_S && !told_blind) { told_blind = true; tg_notify(N_BLIND, 0, 0, 0); }
+        if (told_blind && silent_s == 0) { told_blind = false; tg_notify(N_SEEING, 0, 0, 0); }
+    }
+}
+
+void sense_start(void)
+{
+    s_lock = xSemaphoreCreateMutex();
+    s_q = xQueueCreate(24, sizeof(reading_t));
+    motion_window_reset(&s_win);
+    S.armed = g_cfg.armed;
+    if (g_cfg.cal_ok) motion_detector_init(&s_det, g_cfg.cal, g_cfg.sensitivity);
+    xTaskCreate(sense_task, "sense", 6144, NULL, 6, NULL);
+}
+
+void sense_get(sense_state_t *out)
+{
+    if (s_lock == NULL) { memset(out, 0, sizeof(*out)); return; }
+    LOCK();
+    *out = S;
+    UNLOCK();
+}
+
+void sense_arm(int delay_s)
+{
+    LOCK();
+    S.armed = true;
+    s_snooze_until = 0;
+    s_arm_at = delay_s > 0 ? esp_timer_get_time() + (int64_t)delay_s * 1000000 : 0;
+    S.arm_in = delay_s > 0 ? delay_s : 0;
+    S.snooze = 0;
+    g_cfg.armed = 1;
+    UNLOCK();
+    cfg_save();
+    if (delay_s <= 0) board_play(SND_ARMED);
+}
+
+void sense_disarm(void)
+{
+    LOCK();
+    S.armed = false;
+    S.arm_in = S.snooze = 0;
+    s_arm_at = s_snooze_until = 0;
+    g_cfg.armed = 0;
+    UNLOCK();
+    cfg_save();
+    board_play(SND_DISARMED);
+}
+
+void sense_snooze(int seconds)
+{
+    LOCK();
+    s_snooze_until = seconds > 0 ? esp_timer_get_time() + (int64_t)seconds * 1000000 : 0;
+    S.snooze = seconds > 0 ? seconds : 0;
+    UNLOCK();
+}
+
+void sense_set_sensitivity(int v)
+{
+    if (v < 1) v = 1;
+    if (v > 10) v = 10;
+    LOCK();
+    g_cfg.sensitivity = (uint8_t)v;
+    s_det.sensitivity = v;
+    UNLOCK();
+    cfg_save();
+}
+
+void sense_calibrate(int delay_s)
+{
+    LOCK();
+    S.calibrating = true;
+    S.cal_pct = 0;
+    s_cal_running = false;
+    s_cal_at = esp_timer_get_time() + (int64_t)delay_s * 1000000;
+    UNLOCK();
+}

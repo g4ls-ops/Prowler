@@ -1,0 +1,17 @@
+menu "Prowler"
+    config PROWLER_LED_GPIO
+        int "User LED GPIO"
+        default 27 if IDF_TARGET_ESP32C5
+        default 21
+    config PROWLER_BUTTON_GPIO
+        int "BOOT button GPIO"
+        default 28 if IDF_TARGET_ESP32C5
+        default 0
+    config PROWLER_BUZZER_GPIO
+        int "Passive buzzer GPIO, -1 for none (OUI-SPY: 3)"
+        default -1
+    config PROWLER_PING_HZ
+        int "Readings asked from the router per second"
+        range 10 100
+        default 50
+endmenu

@@ -1,0 +1,48 @@
+name: Build Prowler
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Detector tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C tests/host
+
+  firmware:
+    name: Firmware (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: ouispy, target: esp32s3 }
+          - { variant: s3, target: esp32s3 }
+          - { variant: c5, target: esp32c5 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory '*'
+          source "$IDF_PATH/export.sh" > /dev/null
+          V=${{ matrix.variant }}; B=build_$V
+          OPT=(-B "$B" -D SDKCONFIG="$B/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.variant.$V")
+          idf.py "${OPT[@]}" set-target ${{ matrix.target }} > /dev/null
+          idf.py "${OPT[@]}" build
+          mkdir -p ../out
+          ( cd "$B" && esptool.py --chip ${{ matrix.target }} merge_bin -o "../../out/prowler-$V-merged.bin" @flash_args )
+          cp "$B/prowler.bin" "../out/prowler-$V-app.bin"
+          ( cd ../out && sha256sum *.bin | tee "SHA256SUMS-$V.txt" )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.variant }}
+          path: out
