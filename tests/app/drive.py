@@ -37,6 +37,7 @@ def find(text, wait=45):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (x0 + x1) // 2, (y0 + y1) // 2
     open(f"{OUT}/9-stuck.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
+    print("LOG:", adb("logcat", "-d", "-b", "crash")[-3000:], *[l for l in adb("logcat", "-d", "-b", "events").splitlines() if "prowler" in l and ("am_" in l or "wm_" in l)][-25:], sep="\n")
     sys.exit(f"NOT FOUND: {text}\nON SCREEN: {[n.get('text') for n in nodes() if n.get('text')]}")
 
 
@@ -44,6 +45,13 @@ def tap(text):
     x, y = find(text)
     adb("shell", "input", "tap", str(x), str(y))
     print("tapped", text, flush=True)
+
+
+def hide_keyboard():
+    """Only when it is up: otherwise the key means Back and leaves the app."""
+    if "mInputShown=true" in adb("shell", "dumpsys input_method"):
+        adb("shell", "input keyevent 111")
+        time.sleep(1)
 
 
 def type_in(text):
@@ -58,7 +66,7 @@ def type_in(text):
         adb("shell", "input keyevent 123")
         for _ in range(len(text) + 4):
             adb("shell", "input keyevent 67")
-    adb("shell", "input keyevent 111")
+    hide_keyboard()
 
 
 def shot(name):

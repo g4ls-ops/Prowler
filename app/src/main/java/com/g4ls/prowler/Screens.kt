@@ -13,6 +13,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -487,8 +488,8 @@ fun SettingsScreen(s: UiState) {
 fun SetupScreen(s: UiState) {
     val scope = rememberCoroutineScope()
     val found = remember { mutableStateListOf<Found>() }
-    var host by remember { mutableStateOf(Link.store.host) }
-    var manual by remember { mutableStateOf(false) }
+    var host by rememberSaveable { mutableStateOf(Link.store.host) }
+    var manual by rememberSaveable { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
