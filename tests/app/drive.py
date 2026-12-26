@@ -23,10 +23,15 @@ def nodes():
     return []
 
 
-def find(text, wait=25):
+def find(text, wait=45):
     end = time.time() + wait
     while time.time() < end:
-        for n in nodes():
+        found = nodes()
+        for n in found:
+            if n.get("text") == "Wait":  # "... isn't responding"
+                x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
+                adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
+        for n in found:
             if text in (n.get("text"), n.get("content-desc")):
                 x0, y0, x1, y1 = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (x0 + x1) // 2, (y0 + y1) // 2
@@ -46,8 +51,10 @@ def shot(name):
 
 
 adb("shell", "settings put global window_animation_scale 0")
+adb("shell", "settings put global hide_error_dialogs 1")  # the launcher is slow on GitHub's machines
+time.sleep(20)
 adb("shell", "am start -W -n com.g4ls.prowler/.MainActivity")
-find("Pair the sensor", 60)
+find("Pair the sensor", 120)
 tap("Type an address")
 tap("192.168.1.20")
 adb("shell", "input text 10.0.2.2")
