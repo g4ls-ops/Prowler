@@ -146,3 +146,4 @@ shot("8-home-id")
 crash = adb("logcat", "-d", "-b", "crash")
 print("CRASHES:", crash.strip() or "none")
 sys.exit(1 if "com.g4ls.prowler" in crash else 0)
+# trigger
