@@ -25,6 +25,8 @@ typedef struct {
 
 void sense_start(void);
 void sense_get(sense_state_t *out);
+/** Signal of the router right now in dBm, smoothed over a few packets. 0 = unknown. */
+int sense_rssi(void);
 void sense_arm(int delay_s);
 void sense_disarm(void);
 void sense_snooze(int seconds);

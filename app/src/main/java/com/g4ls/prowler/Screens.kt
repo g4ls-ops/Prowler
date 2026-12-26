@@ -144,7 +144,7 @@ private fun LiveCard(s: UiState, st: Status) {
             GhostButton("Turn guard off", Icons.Rounded.LockOpen) { s.send("Guard off", "disarm") }
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Turn guard on", Modifier.weight(1f), icon = Icons.Rounded.Shield) { s.send("Guard on in 60 seconds", "arm", "delay" to 60) }
-            GhostButton("Now", null, Modifier.width(92.dp)) { s.send("Guard on", "arm", "delay" to 0) }
+            GhostButton("Now", null, Modifier) { s.send("Guard on", "arm", "delay" to 0) }
         }
     }
 }
@@ -372,13 +372,19 @@ fun SensorScreen(s: UiState) {
                 RowItem(Icons.Rounded.Wifi, st.ssid.ifEmpty { "Wi-Fi" },
                     if (st.rssi < -72) "Weak. Move the sensor closer to the router." else if (st.rssi > -35) "Very close to the router. 3 to 8 metres works better." else "Good",
                     tint = if (st.rssi < -72 || st.rssi > -35) Danger else IconTint, trailing = { Text("${st.rssi} dBm", color = Text1, fontSize = 14.sp, style = Num) })
+                if (st.buzzer) {
+                    Hairline()
+                    SettingSwitch(Icons.Rounded.SpatialAudioOff, "Signal beeps", if (st.tracking > 0) "Faster means closer to the router" else "Carry the sensor and listen: faster means closer to the router", st.tracking > 0) {
+                        s.send(if (it) "Beeping for 2 minutes" else "Signal beeps off", "track", "seconds" to if (it) 120 else 0)
+                    }
+                }
             }
         }
         item { Section("Options") }
         item {
             Panel(padding = 0.dp) {
                 if (st.buzzer) {
-                    SettingSwitch(Icons.Rounded.VolumeUp, "Sounds", "Beeps on movement while the guard is on", st.sound) { s.send("Saved", "sound", "on" to if (it) 1 else 0) }
+                    SettingSwitch(Icons.Rounded.VolumeUp, "Sounds", "Beeps on movement while the guard is on, faster when it is stronger", st.sound) { s.send("Saved", "sound", "on" to if (it) 1 else 0) }
                     Hairline()
                 }
                 SettingSwitch(Icons.Rounded.Summarize, "Daily summary", "In Telegram at 21:00", st.summary) { s.send("Saved", "summary", "on" to if (it) 1 else 0) }

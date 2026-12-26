@@ -23,7 +23,7 @@ The answer has its own `X-Prowler-S` over `boot \n answer \n path with query \n 
 | `GET /api/events?since=N` | Up to 60 movements after number N, oldest first: `[number, start, seconds, peak, armed]`. `more` says whether to ask again. |
 | `POST /api/command` | Runs `{"cmd": ...}` and answers with the status. |
 
-Commands: `arm` (`delay`), `disarm`, `snooze` (`seconds`), `calibrate` (`delay`), `sensitivity` (`value` 1 to 10), `sound` (`on`), `summary` (`on`), `find`, `clear`.
+Commands: `arm` (`delay`), `disarm`, `snooze` (`seconds`), `calibrate` (`delay`), `sensitivity` (`value` 1 to 10), `sound` (`on`), `summary` (`on`), `find`, `track` (`seconds`: beeps that speed up with the router's signal), `clear`.
 
 ## USB
 

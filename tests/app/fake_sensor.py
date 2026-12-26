@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 KEY = b"ABCDEFGHJKLMNPQR"
 random.seed(7)
 T0 = time.time()
-S = dict(armed=False, arm_at=0.0, snooze=0.0, sens=5, sound=True, summary=True, cal=0.0, last=0)
+S = dict(armed=False, arm_at=0.0, snooze=0.0, sens=5, sound=True, summary=True, cal=0.0, last=0, track=0.0)
 BOOT = "%016x" % random.getrandbits(64)
 EV = []
 
@@ -41,7 +41,7 @@ def status():
     return dict(id="A1B2", version="1.0.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
                 motion_s=int(max(0, (t - T0) % 40 - 26)) + 1 if moving else 0, armed=S["armed"], arm_in=max(0, int(S["arm_at"] - t)) if S["armed"] else 0,
                 snooze=max(0, int(S["snooze"] - t)), calibrating=cal, cal_pct=int((t - S["cal"]) * 8) if cal else 100, cal_noisy=False, level=tr[-1], sensitivity=S["sens"],
-                pps=48, rssi=-55, channel=6, buzzer=True, sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
+                pps=48, rssi=-55, channel=6, buzzer=True, tracking=max(0, int(S["track"] - t)), sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
                 ticks=int((t - T0) * 4) + 1000, trace=tr)
 
 
@@ -96,6 +96,7 @@ class H(BaseHTTPRequestHandler):
         elif c == "calibrate": S.update(cal=t)
         elif c == "sensitivity": S.update(sens=j["value"])
         elif c in ("sound", "summary"): S[c] = bool(j["on"])
+        elif c == "track": S.update(track=t + j["seconds"])
         elif c == "clear": EV.clear()
         self.out(200, status(), n)
 

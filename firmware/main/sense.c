@@ -39,6 +39,8 @@ static SemaphoreHandle_t s_lock;
 static uint8_t s_bssid[6], s_mac[6];
 static volatile uint16_t s_other;  /* packets from the router that name another receiver */
 static volatile bool s_any;        /* take those too: this chip or router does not fill the receiver in */
+static volatile int s_rssi16; /* dBm times 16 */
+static volatile int64_t s_rssi_at;
 static motion_window_t s_win; /* 17 KB, so not on a stack */
 static motion_cal_t s_cal;
 static motion_detector_t s_det;
@@ -55,6 +57,10 @@ static void on_csi(void *ctx, wifi_csi_info_t *i)
     (void)ctx;
     if (i == NULL || i->buf == NULL || i->len < 32) return;
     if (memcmp(i->mac, s_bssid, 6) != 0) return;
+    int64_t now = esp_timer_get_time();
+    int v = i->rx_ctrl.rssi * 16;
+    s_rssi16 = now - s_rssi_at > 1000000 ? v : s_rssi16 + (v - s_rssi16) / 8;
+    s_rssi_at = now;
     if (memcmp(i->dmac, s_mac, 6) != 0) {
         s_other++;
         if (!s_any) return;
@@ -299,6 +305,8 @@ void sense_get(sense_state_t *out)
     *out = S;
     UNLOCK();
 }
+
+int sense_rssi(void) { return esp_timer_get_time() - s_rssi_at > 2000000 ? 0 : s_rssi16 / 16; }
 
 void sense_arm(int delay_s)
 {

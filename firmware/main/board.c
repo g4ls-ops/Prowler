@@ -5,6 +5,7 @@
 #include "cfg.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -22,6 +23,20 @@ static const note_t RESET[] = {{2200, 600}, {0, 0}};
 static const note_t *const SOUNDS[] = {BOOT, ARMED, DISARMED, MOTION, FIND, RESET};
 static QueueHandle_t s_q;
 
+static volatile int64_t s_track_until;
+
+int board_tracking(void)
+{
+    int64_t left = s_track_until - esp_timer_get_time();
+    return left > 0 ? (int)(left / 1000000) + 1 : 0;
+}
+
+void board_track(int seconds)
+{
+    if (seconds > 600) seconds = 600;
+    s_track_until = seconds > 0 && board_has_buzzer() ? esp_timer_get_time() + (int64_t)seconds * 1000000 : 0;
+}
+
 bool board_has_buzzer(void) { return CONFIG_PROWLER_BUZZER_GPIO >= 0; }
 
 void board_play(sound_t s)
@@ -38,12 +53,41 @@ static void tone(uint16_t hz)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
+static int between(int v, int lo, int hi, int at_lo, int at_hi)
+{
+    if (v < lo) v = lo;
+    if (v > hi) v = hi;
+    return at_lo + (at_hi - at_lo) * (v - lo) / (hi - lo);
+}
+
+/* What to beep between the melodies: pause in milliseconds and pitch. A pause of 0 means silence. */
+static int beat(uint16_t *hz)
+{
+    if (board_tracking()) {
+        int rssi = sense_rssi();
+        if (rssi == 0) return 0;
+        *hz = (uint16_t)between(rssi, -85, -30, 2300, 3700);
+        return between(rssi, -85, -30, 1300, 70);
+    }
+    sense_state_t s;
+    sense_get(&s);
+    /* While the guard is on, the first 20 seconds of a movement beep faster the stronger it is */
+    if (g_cfg.sound && s.motion && s.armed && !s.arm_in && !s.snooze && s.motion_s < 20 && s.level > 0) {
+        *hz = 3000;
+        return between(s.level, 30, 100, 900, 110);
+    }
+    return 0;
+}
+
 static void buzzer_task(void *arg)
 {
     (void)arg;
     sound_t s;
     for (;;) {
-        if (xQueueReceive(s_q, &s, portMAX_DELAY) != pdTRUE) continue;
+        uint16_t hz = 0;
+        int pause = beat(&hz);
+        if (pause) { tone(hz); vTaskDelay(pdMS_TO_TICKS(35)); tone(0); }
+        if (xQueueReceive(s_q, &s, pdMS_TO_TICKS(pause ? pause : 200)) != pdTRUE) continue;
         for (const note_t *n = SOUNDS[s]; n->ms; n++) { tone(n->hz); vTaskDelay(pdMS_TO_TICKS(n->ms)); }
         tone(0);
     }
@@ -97,7 +141,7 @@ void board_start(void)
     ledc_channel_config_t ch = {.gpio_num = CONFIG_PROWLER_BUZZER_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1, .timer_sel = LEDC_TIMER_1, .duty = 0};
     ESP_ERROR_CHECK(ledc_channel_config(&ch));
     s_q = xQueueCreate(6, sizeof(sound_t));
-    xTaskCreate(buzzer_task, "buzzer", 2560, NULL, 2, NULL);
+    xTaskCreate(buzzer_task, "buzzer", 3072, NULL, 2, NULL);
 #else
     (void)SOUNDS;
 #endif

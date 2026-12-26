@@ -309,7 +309,7 @@ static void sensor(text_t *t)
 
 static const char *sensor_keys(void)
 {
-    return board_has_buzzer() ? "Less sensitive=less|More sensitive=more\nCalibrate=cal|Find it=find\nSounds=sound|Daily summary=summary\nBack=panel"
+    return board_has_buzzer() ? "Less sensitive=less|More sensitive=more\nCalibrate=cal|Find it=find\nSignal beeps=track|Sounds=sound\nDaily summary=summary|Back=panel"
                               : "Less sensitive=less|More sensitive=more\nCalibrate=cal|Daily summary=summary\nBack=panel";
 }
 
@@ -342,6 +342,12 @@ static const char *act(const char *w, const char **answer)
     }
     if (!strcmp(w, "cal") || !strcmp(w, "calibrate")) { sense_calibrate(30); *answer = "Leave the room now. Learning starts in 30 seconds."; return "sensor"; }
     if (!strcmp(w, "find")) { board_play(SND_FIND); *answer = board_has_buzzer() ? "Beeping" : "This board has no buzzer"; return "sensor"; }
+    if (!strcmp(w, "track")) {
+        bool stop = board_tracking() > 0;
+        board_track(stop ? 0 : 120);
+        *answer = !board_has_buzzer() ? "This board has no buzzer" : stop ? "Signal beeps off" : "Beeping for 2 minutes: faster means closer to the router";
+        return "sensor";
+    }
     if (!strcmp(w, "sound")) { g_cfg.sound = !g_cfg.sound; cfg_save(); return "sensor"; }
     if (!strcmp(w, "summary")) { g_cfg.summary = !g_cfg.summary; cfg_save(); return "sensor"; }
     if (!strcmp(w, "today") || !strcmp(w, "week") || !strcmp(w, "sensor")) return w;
@@ -407,7 +413,7 @@ static void introduce(conn_t *c)
     static const char *const CMD[][2] = {
         {"status", "What is happening now"}, {"arm", "Guard on in 60 seconds"}, {"armnow", "Guard on at once"}, {"disarm", "Guard off"},
         {"snooze", "No alerts for 1 hour"}, {"today", "Movement today"}, {"week", "Movement in the last 7 days"},
-        {"calibrate", "Learn the empty room again"}, {"sensor", "Sensitivity, signal and sounds"}, {"find", "Beep to find the sensor"}};
+        {"calibrate", "Learn the empty room again"}, {"sensor", "Sensitivity, signal and sounds"}, {"find", "Beep to find the sensor"}, {"track", "Beeps that speed up near the router"}};
     cJSON *list = cJSON_CreateArray();
     for (size_t i = 0; i < sizeof(CMD) / sizeof(CMD[0]); i++) {
         cJSON *o = cJSON_CreateObject();

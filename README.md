@@ -28,6 +28,8 @@ To keep updating the app without uninstalling it, add the secrets `KEYSTORE_B64`
 5. In the app, on the same Wi-Fi, choose the sensor and type the 16-character key.
 6. Put the board 3 to 8 metres from the router, with the space to watch between them. Leave the room and calibrate.
 
+On the OUI-SPY, **Signal beeps** (in the app and the bot) helps to find a good place: carry the board around, and the buzzer speeds up as the router gets closer. While the guard is on, movement beeps too, faster when it is stronger.
+
 The board learns the room by itself after its first connection. Calibrate again after moving the board, the router or large furniture.
 
 ## What it can and cannot do

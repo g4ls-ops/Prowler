@@ -14,7 +14,7 @@ data class Status(
     val id: String, val version: String, val ssid: String, val now: Long, val up: Long,
     val sensing: Boolean, val motion: Boolean, val motionS: Int, val armed: Boolean, val armIn: Int, val snooze: Int,
     val calibrating: Boolean, val calPct: Int, val calNoisy: Boolean, val level: Int, val sensitivity: Int,
-    val pps: Int, val rssi: Int, val channel: Int, val buzzer: Boolean, val sound: Boolean, val summary: Boolean,
+    val pps: Int, val rssi: Int, val channel: Int, val buzzer: Boolean, val tracking: Int, val sound: Boolean, val summary: Boolean,
     val telegram: String, val bot: String, val seq: Long, val ticks: Long, val trace: List<Int>
 ) {
     val guarding get() = armed && armIn == 0
@@ -26,7 +26,7 @@ data class Status(
                 j.getString("id"), j.getString("version"), j.getString("ssid"), j.getLong("now"), j.getLong("up"),
                 j.getBoolean("sensing"), j.getBoolean("motion"), j.getInt("motion_s"), j.getBoolean("armed"), j.getInt("arm_in"), j.getInt("snooze"),
                 j.getBoolean("calibrating"), j.getInt("cal_pct"), j.getBoolean("cal_noisy"), j.getInt("level"), j.getInt("sensitivity"),
-                j.getInt("pps"), j.getInt("rssi"), j.getInt("channel"), j.getBoolean("buzzer"), j.getBoolean("sound"), j.getBoolean("summary"),
+                j.getInt("pps"), j.getInt("rssi"), j.getInt("channel"), j.getBoolean("buzzer"), j.optInt("tracking"), j.getBoolean("sound"), j.getBoolean("summary"),
                 j.getString("telegram"), j.getString("bot"), j.getLong("seq"), j.getLong("ticks"), List(t.length()) { t.getInt(it) }
             )
         }

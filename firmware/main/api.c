@@ -108,6 +108,7 @@ cJSON *api_status(void)
     int8_t rssi = 0;
     uint8_t ch = 0;
     net_ap(NULL, &ch, &rssi);
+    if (sense_rssi()) rssi = (int8_t)sense_rssi(); /* fresher */
     char ip[16];
     net_ip(ip);
     cJSON *j = cJSON_CreateObject();
@@ -133,6 +134,7 @@ cJSON *api_status(void)
     cJSON_AddNumberToObject(j, "rssi", rssi);
     cJSON_AddNumberToObject(j, "channel", ch);
     cJSON_AddBoolToObject(j, "buzzer", board_has_buzzer());
+    cJSON_AddNumberToObject(j, "tracking", board_tracking());
     cJSON_AddBoolToObject(j, "sound", g_cfg.sound);
     cJSON_AddBoolToObject(j, "summary", g_cfg.summary);
     cJSON_AddStringToObject(j, "telegram", tg_state_name());
@@ -183,6 +185,7 @@ bool api_command(const char *cmd, const cJSON *a)
     else if (!strcmp(cmd, "sound")) { g_cfg.sound = num(a, "on", 1) != 0; cfg_save(); }
     else if (!strcmp(cmd, "summary")) { g_cfg.summary = num(a, "on", 1) != 0; cfg_save(); }
     else if (!strcmp(cmd, "find")) board_play(SND_FIND);
+    else if (!strcmp(cmd, "track")) board_track(num(a, "seconds", 120));
     else if (!strcmp(cmd, "clear")) history_clear();
     else return false;
     return true;
