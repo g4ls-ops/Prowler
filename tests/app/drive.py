@@ -100,7 +100,11 @@ tap("192.168.1.20")
 type_in("10.0.2.2")
 tap("ABCD-EFGH-JKLM-NPQR")
 type_in("RQPNMLKJHGFEDCBA")
-tap("Pair")
+for _ in range(4):  # the emulator's network may still be waking up
+    tap("Pair")
+    time.sleep(6)
+    if "No answer from this address" not in [n.get("text") for n in nodes()]:
+        break
 find("The key does not match this sensor")
 if adb("exec-out", "screencap", "-p", raw=True):
     sys.exit("THE KEY SCREEN CAN BE PHOTOGRAPHED")
