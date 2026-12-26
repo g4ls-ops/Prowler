@@ -44,8 +44,9 @@ void cfg_load(void)
     nvs_get_u8(h, "summary", &g_cfg.summary);
     nvs_get_u8(h, "armed", &g_cfg.armed);
     size_t n = sizeof(g_cfg.cal);
-    size_t m = sizeof(g_cfg.cal_bssid);
+    size_t m = sizeof(g_cfg.cal_bssid), l = sizeof(g_cfg.cal_level);
     if (nvs_get_blob(h, "cal", &g_cfg.cal, &n) == ESP_OK && n == sizeof(g_cfg.cal) &&
+        nvs_get_blob(h, "cal2", &g_cfg.cal_level, &l) == ESP_OK && l == sizeof(g_cfg.cal_level) && /* missing after an update: learn the room again */
         nvs_get_blob(h, "calap", g_cfg.cal_bssid, &m) == ESP_OK && nvs_get_u8(h, "calch", &g_cfg.cal_channel) == ESP_OK) {
         g_cfg.cal_ok = 1;
     }
@@ -73,6 +74,7 @@ void cfg_save(void)
         nvs_set_u8(h, "armed", g_cfg.armed);
         if (g_cfg.cal_ok) {
             nvs_set_blob(h, "cal", &g_cfg.cal, sizeof(g_cfg.cal));
+            nvs_set_blob(h, "cal2", &g_cfg.cal_level, sizeof(g_cfg.cal_level));
             nvs_set_blob(h, "calap", g_cfg.cal_bssid, sizeof(g_cfg.cal_bssid));
             nvs_set_u8(h, "calch", g_cfg.cal_channel);
         }

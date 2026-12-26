@@ -201,7 +201,12 @@ static void panel(text_t *t)
     else put(t, "🔴 Guard on\n");
     if (s.calibrating) put(t, "Learning the room, %d%%\n", s.cal_pct);
     else if (!s.sensing) put(t, "⚠️ No readings from the router\n");
-    else if (s.motion) { put(t, "🏃 Movement now, "); span(t, (uint32_t)s.motion_s); put(t, "\n"); }
+    else if (s.motion) {
+        static const char *const HOW[] = {"", ": breathing", ": small", ": walking", ": fast"};
+        put(t, "🏃 Movement now%s, ", HOW[s.activity]);
+        span(t, (uint32_t)s.motion_s);
+        put(t, "\n");
+    } else if (s.breaths) put(t, "🪑 Someone seems to sit still, about %d breaths a minute\n", s.breaths);
     else put(t, "Room is quiet\n");
     put(t, "\n");
     if (history_clock_ok()) {

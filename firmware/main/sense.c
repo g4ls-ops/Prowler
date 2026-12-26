@@ -1,10 +1,12 @@
 #include "sense.h"
 
+#include <math.h>
 #include <string.h>
 #include <time.h>
 
 #include "board.h"
 #include "cfg.h"
+#include "esp_csi_gain_ctrl.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -32,6 +34,9 @@ typedef struct {
     uint8_t cls;  /* kind of packet: each has its own signal shape */
     uint8_t skip;
     uint8_t len;
+    uint8_t rate, agc;
+    int8_t fft, rssi;
+    uint32_t ms;
     int8_t iq[READING_BYTES];
 } reading_t;
 
@@ -45,6 +50,8 @@ static frames_t s_frames;     /* the same, for the last second */
 static volatile int s_rssi16; /* dBm times 16 */
 static volatile int64_t s_rssi_at;
 static motion_window_t s_win; /* 17 KB, so not on a stack */
+static motion_levels_t s_lev;
+static body_t s_body; /* 14 KB */
 static motion_cal_t s_cal;
 static motion_detector_t s_det;
 static sense_state_t S;
@@ -85,6 +92,12 @@ static void on_csi(void *ctx, wifi_csi_info_t *i)
     r.cls = (uint8_t)(i->rx_ctrl.sig_mode | i->rx_ctrl.cwb << 2 | (i->rx_ctrl.stbc ? 8 : 0));
 #endif
     if (ack) r.cls = size == 14 ? 15 : 14;
+    r.ms = (uint32_t)(now / 1000);
+    r.rssi = (int8_t)i->rx_ctrl.rssi;
+    r.rate = (uint8_t)i->rx_ctrl.rate;
+    r.agc = 0;
+    r.fft = 0;
+    esp_csi_gain_ctrl_get_rx_gain(&i->rx_ctrl, &r.agc, &r.fft);
     memcpy(r.iq, i->buf, r.len);
     xQueueSend(s_q, &r, 0);
 }
@@ -219,7 +232,8 @@ static void start_event(uint32_t start) { tg_notify(N_MOTION, start, 0, 0); }
 static void finish_calibration(void)
 {
     motion_baseline_t b;
-    motion_cal_result_t r = motion_cal_end(&s_cal, &b);
+    motion_level_baseline_t l;
+    motion_cal_result_t r = motion_cal_end(&s_cal, &b, &l);
     s_cal_running = false;
     if (r == CAL_NO_DATA) { /* the router was silent: try again */
         s_cal_at = esp_timer_get_time() + 10000000;
@@ -229,17 +243,53 @@ static void finish_calibration(void)
     if (!net_ap(mac, &ch, NULL)) { s_cal_at = esp_timer_get_time() + 10000000; return; }
     LOCK();
     g_cfg.cal = b;
+    g_cfg.cal_level = l;
     g_cfg.cal_ok = 1;
     g_cfg.cal_channel = ch;
     memcpy(g_cfg.cal_bssid, mac, 6);
-    motion_detector_init(&s_det, b, g_cfg.sensitivity);
+    motion_detector_init(&s_det, b, l, g_cfg.sensitivity);
     S.calibrating = false;
     S.cal_pct = 100;
     S.cal_noisy = r == CAL_NOISY;
     UNLOCK();
-    ESP_LOGI(TAG, "calibrated: base %.4f sigma %.4f%s", b.base, b.sigma, r == CAL_NOISY ? ", noisy" : "");
+    ESP_LOGI(TAG, "calibrated: base %.4f sigma %.4f, strength %d base %.4f%s", b.base, b.sigma, l.which, l.which < 0 ? 0.f : l.b.base, r == CAL_NOISY ? ", noisy" : "");
     cfg_save();
     tg_notify(N_CALIBRATED, r == CAL_NOISY, 0, 0);
+}
+
+/* What the receiver amplified a packet by, in dB against its usual gain. False while the usual gain is being learned. */
+static bool gain_of(const reading_t *r, float *db)
+{
+    static int learned; /* packets looked at, -1 = known */
+    static bool works;
+    *db = 0;
+    if (learned >= 0) {
+        uint8_t a;
+        int8_t f;
+        esp_csi_gain_ctrl_record_rx_gain(r->agc, r->fft);
+        works = esp_csi_gain_ctrl_get_rx_gain_baseline(&a, &f) == ESP_OK;
+        if (!works && ++learned < 300) return false;
+        learned = -1; /* without it the RSSI has to do */
+    }
+    float k = 1.f;
+    if (works && esp_csi_gain_ctrl_get_gain_compensation(&k, r->agc, r->fft) == ESP_OK && k > 0.001f && k < 1000.f) *db = -20.f * log10f(k);
+    return true;
+}
+
+static void take(const reading_t *r)
+{
+    float db, level[MOTION_LEVELS];
+    if (!gain_of(r, &db)) return;
+    motion_levels(&s_lev, r->iq, r->len, r->skip, db, r->rssi, r->rate, level);
+    motion_window_add(&s_win, r->iq, r->len, r->skip, level);
+    body_add(&s_body, r->iq, r->len, r->skip, r->ms, level);
+}
+
+static void start_over(void)
+{
+    motion_window_reset(&s_win);
+    body_reset(&s_body);
+    memset(&s_lev, 0, sizeof(s_lev));
 }
 
 static void sense_task(void *arg)
@@ -265,7 +315,7 @@ static void sense_task(void *arg)
             got++;
             kinds[r.cls & 15]++;
             if (kind == 0xFF) kind = r.cls & 15;
-            if ((r.cls & 15) == kind) motion_window_add(&s_win, r.iq, r.len, r.skip);
+            if ((r.cls & 15) == kind) take(&r);
         }
         int64_t now = esp_timer_get_time();
         int dt = (int)((now - last) / 1000);
@@ -278,7 +328,7 @@ static void sense_task(void *arg)
             for (int i = 1; i < 16; i++) if (kinds[i] > kinds[best]) best = i;
             if (kinds[best] > 0 && best != kind && kinds[best] > 2 * kinds[kind & 15]) {
                 kind = (uint8_t)best;
-                motion_window_reset(&s_win);
+                start_over();
             }
             memset(kinds, 0, sizeof(kinds));
             LOCK();
@@ -292,7 +342,7 @@ static void sense_task(void *arg)
             silent_s = got < 5 ? silent_s + 1 : 0;
             if (silent_s >= 5 && s_other > 20) s_any = true;
             s_other = 0;
-            if (silent_s == 3) motion_window_reset(&s_win);
+            if (silent_s == 3) start_over();
             got = 0;
             ping_follow();
             follow_ap();
@@ -310,19 +360,21 @@ static void sense_task(void *arg)
                     row->amp[i] = a > 255 ? 255 : (uint8_t)a;
                     row->dev[i] = d > 255 ? 255 : (uint8_t)d;
                 }
+                memcpy(row->fast, s_body.s.spectrum, sizeof(row->fast));
                 s_row_n++;
                 UNLOCK();
             }
         }
 
-        float score = silent_s >= 3 ? -1.f : motion_window_score(&s_win);
+        float score = silent_s >= 3 ? -1.f : motion_window_score(&s_win), level[MOTION_LEVELS];
+        motion_window_levels(&s_win, level);
 
         if (S.calibrating) {
             if (!s_cal_running && now >= s_cal_at) {
                 motion_cal_begin(&s_cal);
                 s_cal_running = true;
             } else if (s_cal_running) {
-                motion_cal_add(&s_cal, score);
+                motion_cal_add(&s_cal, score, level);
                 LOCK();
                 S.cal_pct = s_cal.n * 100 / CAL_EVALS;
                 UNLOCK();
@@ -334,11 +386,17 @@ static void sense_task(void *arg)
         LOCK();
         bool ready = g_cfg.cal_ok && !S.calibrating && score >= 0;
         bool was = S.motion;
-        bool moving = ready ? motion_detector_step(&s_det, score, dt) : (was && !S.calibrating && silent_s < 10);
+        bool moving = ready ? motion_detector_step(&s_det, score, level, dt) : (was && !S.calibrating && silent_s < 10);
         bool guard = S.armed && (s_arm_at == 0 || now >= s_arm_at);
         if (guard && s_arm_at) { s_arm_at = 0; board_play(SND_ARMED); }
         if (s_snooze_until && now >= s_snooze_until) s_snooze_until = 0;
         bool quiet = s_snooze_until != 0;
+        bool learning = S.calibrating && s_cal_running;
+        const body_state_t *body = body_step(&s_body, (uint32_t)(now / 1000), ready && moving, learning || (ready && s_det.level < 25));
+        S.activity = ready ? body->activity : ACT_NOBODY;
+        S.breaths = ready ? body->breaths : 0;
+        S.echo = (int)(fminf(body->echo, 2.f) * 1000.f);
+        S.speed = (int)(body->speed * 100.f);
         S.sensing = ready;
         S.motion = moving;
         S.level = ready ? s_det.level : 0;
@@ -381,8 +439,8 @@ void sense_start(void)
     s_q = xQueueCreate(24, sizeof(reading_t));
     motion_window_reset(&s_win);
     S.armed = g_cfg.armed;
-    if (g_cfg.cal_ok) motion_detector_init(&s_det, g_cfg.cal, g_cfg.sensitivity);
-    xTaskCreate(sense_task, "sense", 6144, NULL, 6, NULL);
+    if (g_cfg.cal_ok) motion_detector_init(&s_det, g_cfg.cal, g_cfg.cal_level, g_cfg.sensitivity);
+    xTaskCreate(sense_task, "sense", 8192, NULL, 6, NULL);
     xTaskCreate(feed_task, "feed", 3072, NULL, 4, NULL);
 }
 

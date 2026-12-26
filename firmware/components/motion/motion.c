@@ -7,6 +7,30 @@
 #define HOLD_MS 4000      /* motion ends after this much quiet */
 #define DRIFT_MS 300000.f /* how slowly the baseline follows the room */
 
+void motion_levels(motion_levels_t *l, const int8_t *iq, size_t len, size_t skip, float gain_db, int rssi, int rate, float out[MOTION_LEVELS])
+{
+    const float NEPER = 0.1151293f; /* per dB */
+    int64_t e = 0;
+    int n = 0;
+    for (size_t i = skip; i + 1 < len; i += 2) {
+        int im = iq[i], re = iq[i + 1];
+        if (im == 0 && re == 0) continue;
+        e += im * im + re * re;
+        n++;
+    }
+    out[0] = n ? 0.5f * logf((float)e / (float)n + 0.1f) - gain_db * NEPER : 0;
+    out[1] = (float)(rssi + 50) * NEPER;
+    rate &= MOTION_RATES - 1;
+    if (!l->any) { memcpy(l->now, out, sizeof(l->now)); l->any = true; }
+    /* Compared with the packets around it, so a change of power, which hits all rates, leaves the differences alone */
+    if (l->n[rate] < 400) l->n[rate]++;
+    for (int i = 0; i < MOTION_LEVELS; i++) {
+        l->off[rate][i] += (out[i] - l->now[i] - l->off[rate][i]) / (float)l->n[rate];
+        out[i] -= l->off[rate][i];
+        l->now[i] += (out[i] - l->now[i]) / 16.f;
+    }
+}
+
 void motion_window_reset(motion_window_t *w) { memset(w, 0, sizeof(*w)); }
 
 static float median3(float a, float b, float c)
@@ -16,7 +40,7 @@ static float median3(float a, float b, float c)
     return a > b ? a : b;
 }
 
-bool motion_window_add(motion_window_t *w, const int8_t *iq, size_t len, size_t skip)
+bool motion_window_add(motion_window_t *w, const int8_t *iq, size_t len, size_t skip, const float level[MOTION_LEVELS])
 {
     int n = (int)(len / 2);
     if (n > MOTION_SC) n = MOTION_SC;
@@ -43,6 +67,7 @@ bool motion_window_add(motion_window_t *w, const int8_t *iq, size_t len, size_t 
         /* A median of three readings drops single bad packets */
         float *row = w->ring[w->head];
         for (int i = 0; i < n; i++) row[i] = median3(w->prev[0][i], w->prev[1][i], a[i]);
+        memcpy(w->level[w->head], level, sizeof(w->level[0]));
         w->head = (w->head + 1) % MOTION_WIN;
         if (w->count < MOTION_WIN) w->count++;
     } else {
@@ -103,8 +128,36 @@ float motion_window_score(const motion_window_t *w)
     return s / (float)(m - 2 * cut);
 }
 
+static float spread(float *x, int n)
+{
+    float d[MOTION_WIN];
+    memcpy(d, x, (size_t)n * sizeof(float));
+    qsort(d, (size_t)n, sizeof(float), cmp_float);
+    float mid = d[n / 2];
+    for (int i = 0; i < n; i++) d[i] = fabsf(x[i] - mid);
+    qsort(d, (size_t)n, sizeof(float), cmp_float);
+    n -= n / 10; /* without the farthest tenth: damaged packets */
+    float q = 0;
+    for (int i = 0; i < n; i++) q += d[i] * d[i];
+    return sqrtf(q / (float)n);
+}
+
+void motion_window_levels(const motion_window_t *w, float out[MOTION_LEVELS])
+{
+    int half = w->count / 2;
+    for (int i = 0; i < MOTION_LEVELS; i++) {
+        out[i] = -1.f;
+        if (w->count < MOTION_WIN / 2) continue;
+        float x[MOTION_WIN];
+        for (int k = 0; k < w->count; k++) x[k] = w->level[(w->head + MOTION_WIN - w->count + k) % MOTION_WIN][i];
+        /* A person moves in both halves; a single jump is in one of them only */
+        float a = spread(x, half), b = spread(x + half, w->count - half);
+        out[i] = a < b ? a : b;
+    }
+}
+
 /* Where subcarrier k (-26..26) sits in a reading. A 64-entry reading holds 0..31 and then -32..-1; others are in order. */
-static int place(int sc, int k)
+int motion_place(int sc, int k)
 {
     if (sc == 64) return k < 0 ? k + 64 : k;
     int i = k + sc / 2;
@@ -115,7 +168,7 @@ bool motion_window_spectrum(const motion_window_t *w, float amp[MOTION_TONES], f
 {
     if (w->count < MOTION_WIN / 2) return false;
     for (int t = 0; t < MOTION_TONES; t++) {
-        int i = place(w->sc, t - MOTION_TONES / 2);
+        int i = motion_place(w->sc, t - MOTION_TONES / 2);
         float s = 0, q = 0, recent = 0;
         amp[t] = dev[t] = 0;
         if (i < 0) continue;
@@ -140,73 +193,105 @@ bool motion_window_spectrum(const motion_window_t *w, float amp[MOTION_TONES], f
 
 void motion_cal_begin(motion_cal_t *c) { c->n = 0; }
 
-void motion_cal_add(motion_cal_t *c, float score)
+void motion_cal_add(motion_cal_t *c, float score, const float level[MOTION_LEVELS])
 {
-    if (score >= 0 && c->n < MOTION_CAL_MAX) c->score[c->n++] = score;
+    if (score < 0 || c->n >= MOTION_CAL_MAX) return;
+    for (int i = 0; i < MOTION_LEVELS; i++) c->level[i][c->n] = level[i];
+    c->score[c->n++] = score;
 }
 
-motion_cal_result_t motion_cal_end(motion_cal_t *c, motion_baseline_t *out)
+/* Sorts x. Returns whether something moved meanwhile. */
+static bool baseline(float *x, int n, motion_baseline_t *out)
 {
-    if (c->n < 20) return CAL_NO_DATA;
-    qsort(c->score, (size_t)c->n, sizeof(float), cmp_float);
-    float q25 = c->score[c->n / 4], q50 = c->score[c->n / 2], q90 = c->score[c->n * 9 / 10];
+    qsort(x, (size_t)n, sizeof(float), cmp_float);
+    float q25 = x[n / 4], q50 = x[n / 2], q90 = x[n * 9 / 10];
     bool noisy = q90 > 1.8f * q25;
     /* When something moved, only the calmest quarter tells what the empty room looks like */
     float base = noisy ? q25 : q50;
     float dev[MOTION_CAL_MAX];
-    int m = noisy ? c->n / 4 + 1 : c->n;
-    for (int i = 0; i < m; i++) dev[i] = fabsf(c->score[i] - base);
+    int m = noisy ? n / 4 + 1 : n;
+    for (int i = 0; i < m; i++) dev[i] = fabsf(x[i] - base);
     qsort(dev, (size_t)m, sizeof(float), cmp_float);
     out->base = base;
     out->sigma = 1.4826f * dev[m / 2];
     if (out->sigma < 0.04f * base) out->sigma = 0.04f * base;
-    return noisy ? CAL_NOISY : CAL_OK;
+    return noisy;
 }
 
-void motion_detector_init(motion_detector_t *d, motion_baseline_t b, int sensitivity)
+motion_cal_result_t motion_cal_end(motion_cal_t *c, motion_baseline_t *out, motion_level_baseline_t *level)
+{
+    if (c->n < 20) return CAL_NO_DATA;
+    bool noisy = baseline(c->score, c->n, out);
+    level->which = -1;
+    bool restless = false;
+    float best = 0.12f; /* a strength that wobbles more than this by itself says nothing about people */
+    for (int i = 0; i < MOTION_LEVELS; i++) {
+        /* RSSI comes in whole dB: a value that never changed is not a perfectly steady one */
+        const float FLOOR[MOTION_LEVELS] = {0.012f, 0.035f};
+        motion_baseline_t b;
+        baseline(c->level[i], c->n, &b);
+        float loud = c->level[i][c->n * 95 / 100]; /* sorted by now */
+        if (b.base < FLOOR[i]) b.base = FLOOR[i];
+        if (b.sigma < 0.1f * b.base) b.sigma = 0.1f * b.base;
+        /* Restless now and then: somebody moved, or the router does something of its own. Neither is a quiet room */
+        if (!noisy && loud > b.base + 6.f * b.sigma + 0.4f * b.base) { restless = true; continue; }
+        if (b.base < best) { best = b.base; level->which = i; level->b = b; }
+    }
+    return noisy || (restless && level->which < 0) ? CAL_NOISY : CAL_OK;
+}
+
+void motion_detector_init(motion_detector_t *d, motion_baseline_t b, motion_level_baseline_t level, int sensitivity)
 {
     memset(d, 0, sizeof(*d));
     d->b = b;
+    d->lb = level;
     d->sensitivity = sensitivity < 1 ? 1 : sensitivity > 10 ? 10 : sensitivity;
 }
 
-float motion_threshold(const motion_detector_t *d)
+static float threshold(const motion_baseline_t *b, int sensitivity)
 {
     /* Two margins, whichever is larger: one from how restless the empty room is, one as a share of its level */
-    float by_noise = (13.f - (float)d->sensitivity) * d->b.sigma;
-    float by_level = (1.1f - 0.09f * (float)d->sensitivity) * d->b.base;
-    return d->b.base + (by_noise > by_level ? by_noise : by_level);
+    float by_noise = (13.f - (float)sensitivity) * b->sigma;
+    float by_level = (1.1f - 0.09f * (float)sensitivity) * b->base;
+    return b->base + (by_noise > by_level ? by_noise : by_level);
 }
 
-bool motion_detector_step(motion_detector_t *d, float score, int dt_ms)
+float motion_threshold(const motion_detector_t *d) { return threshold(&d->b, d->sensitivity); }
+
+/* Follows slow changes such as temperature or a moved chair, never motion */
+static void follow(motion_baseline_t *b, float score, int dt_ms) { b->base += (score - b->base) * (float)dt_ms / DRIFT_MS; }
+
+bool motion_detector_step(motion_detector_t *d, float score, const float level[MOTION_LEVELS], int dt_ms)
 {
     if (score < 0 || d->b.base <= 0) {
         d->level = 0;
         return d->active;
     }
-    float thr = motion_threshold(d);
-    float rel = (score - d->b.base) / (thr - d->b.base);
-    int level = (int)lroundf(rel * MOTION_TRIGGER);
-    d->level = level < 0 ? 0 : level > 100 ? 100 : level;
+    float rel = (score - d->b.base) / (threshold(&d->b, d->sensitivity) - d->b.base), rel2 = 0;
+    bool two = d->lb.which >= 0 && d->lb.which < MOTION_LEVELS && level[d->lb.which] >= 0 && d->lb.b.base > 0;
+    if (two) rel2 = (level[d->lb.which] - d->lb.b.base) / (threshold(&d->lb.b, d->sensitivity) - d->lb.b.base);
 
-    /* Three of the last four evaluations must agree */
+    /* Three of the last four evaluations must agree, in the shape of the signal or in its strength */
     d->above = ((d->above << 1) | (rel >= 1.f)) & 0xF;
-    int hits = __builtin_popcount((unsigned)d->above);
+    d->above_level = ((d->above_level << 1) | (rel2 >= 1.f)) & 0xF;
+    bool hit = __builtin_popcount((unsigned)d->above) >= 3 || __builtin_popcount((unsigned)d->above_level) >= 3;
+    float most = rel > rel2 ? rel : rel2;
+    int l = (int)lroundf(most * MOTION_TRIGGER);
+    d->level = l < 0 ? 0 : l > 100 ? 100 : l;
 
     if (!d->active) {
-        if (hits >= 3) {
+        if (hit) {
             d->active = true;
             d->quiet_ms = 0;
-        } else if (rel < 0.5f) {
-            /* Follow slow changes such as temperature or a moved chair, never motion */
-            float k = (float)dt_ms / DRIFT_MS;
-            d->b.base += (score - d->b.base) * k;
+        } else if (most < 0.5f) {
+            follow(&d->b, score, dt_ms);
+            if (two) follow(&d->lb.b, level[d->lb.which], dt_ms);
         }
     } else {
-        d->quiet_ms = rel < 0.6f ? d->quiet_ms + dt_ms : 0;
+        d->quiet_ms = most < 0.6f ? d->quiet_ms + dt_ms : 0;
         if (d->quiet_ms >= HOLD_MS) {
             d->active = false;
-            d->above = 0;
+            d->above = d->above_level = 0;
         }
     }
     return d->active;

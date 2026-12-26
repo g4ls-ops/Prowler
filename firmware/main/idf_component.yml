@@ -1,3 +1,4 @@
 dependencies:
   idf: ">=5.5.0,<5.6.0"
   espressif/mdns: "^1.8.0"
+  espressif/esp_csi_gain_ctrl: "~0.1.5" # tells how much the receiver amplified each packet

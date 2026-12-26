@@ -135,6 +135,10 @@ cJSON *api_status(void)
     cJSON_AddNumberToObject(j, "cal_pct", s.cal_pct);
     cJSON_AddBoolToObject(j, "cal_noisy", s.cal_noisy);
     cJSON_AddNumberToObject(j, "level", s.level);
+    cJSON_AddNumberToObject(j, "activity", s.activity);
+    cJSON_AddNumberToObject(j, "breaths", s.breaths);
+    cJSON_AddNumberToObject(j, "echo", s.echo);
+    cJSON_AddNumberToObject(j, "speed", s.speed);
     cJSON_AddNumberToObject(j, "sensitivity", g_cfg.sensitivity);
     cJSON_AddNumberToObject(j, "pps", s.pps);
     cJSON_AddNumberToObject(j, "rssi", rssi);
@@ -175,9 +179,9 @@ static esp_err_t get_events(httpd_req_t *r)
     return answer(r, j, nr);
 }
 
-static void hex(const uint8_t *v, char out[MOTION_TONES * 2 + 1])
+static void hex(const uint8_t *v, int n, char *out)
 {
-    for (int i = 0; i < MOTION_TONES; i++) sprintf(out + 2 * i, "%02x", v[i]);
+    for (int i = 0; i < n; i++) sprintf(out + 2 * i, "%02x", v[i]);
 }
 
 static esp_err_t get_spectrum(httpd_req_t *r)
@@ -195,10 +199,12 @@ static esp_err_t get_spectrum(httpd_req_t *r)
     for (int i = 0; i < n; i++) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddNumberToObject(o, "tick", rows[i].tick);
-        hex(rows[i].amp, text);
+        hex(rows[i].amp, MOTION_TONES, text);
         cJSON_AddStringToObject(o, "amp", text);
-        hex(rows[i].dev, text);
+        hex(rows[i].dev, MOTION_TONES, text);
         cJSON_AddStringToObject(o, "dev", text);
+        hex(rows[i].fast, BODY_BINS, text);
+        cJSON_AddStringToObject(o, "fast", text);
         cJSON_AddItemToArray(a, o);
     }
     return answer(r, j, nr);

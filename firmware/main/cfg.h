@@ -21,6 +21,7 @@ typedef struct {
     uint8_t cal_channel;
     uint8_t cal_bssid[6];
     motion_baseline_t cal;
+    motion_level_baseline_t cal_level;
 } cfg_t;
 
 extern cfg_t g_cfg;

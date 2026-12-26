@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "body.h"
 #include "motion.h"
 
 #define TRACE_LEN 40 /* levels of the last ten seconds */
@@ -21,6 +22,10 @@ typedef struct {
     int peak;          /* highest level of the current motion */
     int pps;           /* readings per second */
     int motion_s;      /* how long the current motion lasts */
+    activity_t activity;
+    int breaths;       /* a minute, 0 = none found */
+    int echo;          /* strength of the moving echo, thousandths of the signal */
+    int speed;         /* cm/s, at least */
     uint32_t ticks;    /* evaluations since boot, four a second */
     uint8_t trace[TRACE_LEN]; /* oldest first */
 } sense_state_t;
@@ -31,6 +36,7 @@ typedef struct {
     uint32_t tick;
     uint8_t amp[MOTION_TONES]; /* strength, 80 = average */
     uint8_t dev[MOTION_TONES]; /* wobble, in thousandths of the average */
+    uint8_t fast[BODY_BINS];   /* how fast the echo changes: 0.5 .. 16 Hz, 6 steps per dB over the quiet room */
 } spectrum_row_t;
 
 /* Packets with a reading in the last second, by kind, and how they are asked for: 0 = ACKs, 1 = DNS, 2 = pings. */

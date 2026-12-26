@@ -3,4 +3,5 @@ out/
 *.apk
 .DS_Store
 tests/host/test_motion
+tests/host/test_body
 __pycache__/
