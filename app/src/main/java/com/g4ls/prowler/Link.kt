@@ -10,6 +10,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -247,9 +248,18 @@ object Link {
     /** Takes in a status and copies new movements. */
     private val pace = Pace()
 
+    /** When something last moved and last breathed, in milliseconds since 1970; 0 = not since the app started. */
+    var movedAt by mutableLongStateOf(0L)
+        private set
+    var breathedAt by mutableLongStateOf(0L)
+        private set
+
     private fun took(said: Status): Status {
         val st = said.copy(activity = pace.judge(said.activity, said.speed, store.fastFrom, said.ticks))
         Trail.status(said, st)
+        val time = System.currentTimeMillis()
+        if (st.motion) movedAt = time
+        if (st.breaths > 0) breathedAt = time
         if (status == null) Trail.note("connected, firmware ${st.version}, up ${st.up} s")
         val fresh = (st.ticks - ticks).coerceIn(0, st.trace.size.toLong()).toInt()
         trace = if (st.ticks < ticks || fresh == st.trace.size) st.trace else (trace + st.trace.takeLast(fresh)).takeLast(240)

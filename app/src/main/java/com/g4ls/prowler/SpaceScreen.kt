@@ -387,6 +387,38 @@ private fun SpeedView(rows: List<Tones>, modifier: Modifier) {
 /** "0,4 m/s" from centimetres a second. */
 private fun speed(cm: Int) = String.format(if (I18n.isId()) Locale.forLanguageTag("id-ID") else Locale.ENGLISH, "%.1f m/s", cm / 100f)
 
+/* ---------- signs of life ---------- */
+
+/** What shows that somebody is there, and when it was last seen. Never that nobody is. */
+@Composable
+private fun LifeCard() {
+    val st = Link.status
+    // After a start the sensor's own history knows the last movement
+    val moved = maxOf(Link.movedAt, Link.movements.maxOfOrNull { (it.start + it.secs) * 1000 } ?: 0L)
+    val last = maxOf(moved, Link.breathedAt)
+    val now = System.currentTimeMillis() // every status redraws this, once a second
+    @Composable fun ago(at: Long) = if (at == 0L) t("not yet") else if (now - at < 5000) t("now") else span(((now - at) / 1000).toInt()) + " " + t("ago")
+    val live = st != null && now - last < 5000
+    Panel(borderColor = if (live) Accent.copy(alpha = 0.45f) else Line) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(t("Signs of life"), color = Text1, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(if (last == 0L) t("none yet") else ago(last), color = if (live) AccentText else Text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        for ((name, value, on) in listOf(
+            Triple("Movement", if (st?.motion == true) t(st.activity.label) else ago(moved), st?.motion == true),
+            Triple("Breathing", if (st != null && st.breaths > 0) "± ${st.breaths} " + t("a minute") else ago(Link.breathedAt), st != null && st.breaths > 0)
+        )) Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).background(if (on) Accent else Surface2, CircleShape))
+            Spacer(Modifier.width(9.dp))
+            Text(t(name), color = Text2, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(value, color = if (on) Text1 else Text3, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(t("No sign does not mean that nobody is there, or that something is wrong. Not for medical use or as an alarm for one."), color = Text3, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
 /* ---------- the page ---------- */
 
 @Composable
@@ -435,6 +467,8 @@ fun SpaceScreen(s: UiState) {
                 Tile(t("Breaths a minute"), if (st != null && st.breaths > 0) "± ${st.breaths}" else "–", Modifier.weight(1f))
                 Tile(t("Echo"), if (st != null && st.echo > 0) "${(st.echo / 10f).roundToInt()}%" else "–", Modifier.weight(1f))
             }
+            Spacer(Modifier.height(8.dp))
+            LifeCard()
             Spacer(Modifier.height(8.dp))
             Panel(padding = 0.dp) {
                 OptionRow(Icons.Rounded.Bed, "Someone who is still", "One sensor cannot tell a posture. Choose what fits this room") {

@@ -1,18 +1,8 @@
 # Changelog
 
-## App 1.0.2
-
-- A normal walk no longer shows as moving fast: the limit is higher, the speed has to last, and **Your normal walk** on the Space page learns the owner's pace. The firmware uses the higher limit too, for the bot (1.0.2, optional).
-- **Debug log** in Settings: a guided test of two minutes, or a free recording, in a file to share. It holds no key, bot, network name or address.
-- Walking and moving fast look clearly different: somebody fast is amber, leans forward and leaves streaks.
-
-## App 1.0.1
-
-- The person is a stick figure. Somebody who is still lies on a bed, sits or stands, as chosen on the Space page. The firmware stays at 1.0.
-
 ## 1.0
 
-The first release. Test builds before it were numbered 1.0.0 to 1.1.1; the numbers start over here.
+The first release. Test builds before it were numbered 1.0.0 to 1.1.1; the numbers start over here. While the version stays 1.0, the build number at the foot of Settings tells the builds of the app apart.
 
 **Sensor**
 
@@ -25,6 +15,9 @@ The first release. Test builds before it were numbered 1.0.0 to 1.1.1; the numbe
 
 **App**
 
+- Signs of life: movement, breathing, and when each was last noticed. No heart rate: in the simulated rooms one sensor finds a "heartbeat" just as often when there is none.
+- A stick figure that lies, sits or stands when still (the owner chooses), walks, or runs in amber. A normal walk does not count as fast: the speed has to be high and last, and the app can learn the owner's pace.
+- Debug log in Settings: a guided test of two minutes or a free recording, in a file to share. It holds no key, bot, network name or address.
 - Space page: the room in 3D with a figure that shows what the sensor notices, the speed of the movement over half a minute, breathing, a floor plan to drag router and sensor on, a search for the best spot, and the signal on all 53 subcarriers.
 - Live view, 7-day history, sensor settings, widget, Quick Settings tile, optional alerts from the phone. English and Indonesian, in the Tracer and Watcher design with a red theme.
 - Says why it cannot reach a sensor: no Wi-Fi, another network, or a router that keeps devices apart. Also works when the phone is the hotspot.

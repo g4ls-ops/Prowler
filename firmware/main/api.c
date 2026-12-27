@@ -211,9 +211,9 @@ static esp_err_t get_spectrum(httpd_req_t *r)
     frames_t f;
     sense_debug(&d);
     sense_frames(&f);
-    const float v[] = {d.score, d.base, d.limit, d.level[0], d.level[1], d.level_base, (float)d.which, d.quiet, d.level_quiet[0], d.level_quiet[1], d.speed_now, (float)d.calm_n,
+    const float n16[] = {d.score, d.base, d.limit, d.level[0], d.level[1], d.level_base, (float)d.which, d.quiet, d.level_quiet[0], d.level_quiet[1], d.speed_now, (float)d.calm_n,
         (float)f.router, (float)f.ack, (float)f.other, (float)f.feed};
-    cJSON_AddItemToObject(j, "debug", cJSON_CreateFloatArray(v, sizeof(v) / sizeof(v[0])));
+    cJSON_AddItemToObject(j, "debug", cJSON_CreateFloatArray(n16, sizeof(n16) / sizeof(n16[0])));
     return answer(r, j, nr);
 }
 

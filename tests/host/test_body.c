@@ -52,6 +52,9 @@ static motion_window_t win; static motion_detector_t det; static body_t body; st
 static float score, level[MOTION_LEVELS];
 static bool detector_only, shape_only; static int which[3];
 static bool good_gain = true; /* whether the chip tells the gain of its receiver */
+static float heart_m, heart_hz = 1.1f; /* a beat moves the chest by a third of a millimetre */
+/* Nobody breathes in a pure sine */
+static float chest(float w) { return sinf(w) + 0.20f * sinf(2 * w + 0.7f) + 0.08f * sinf(3 * w + 1.3f) + 0.03f * sinf(4 * w); }
 static float strength; /* RMS of the true echo over the static signal */
 /* One quarter of a second. Returns the estimates. */
 static const body_state_t *quarter(world_t *o, bool present, bool still)
@@ -65,7 +68,7 @@ static const body_state_t *quarter(world_t *o, bool present, bool still)
             while (d < go + 0.05f) { o->goal = (p3){0.3f + (o->w - 0.6f) * uni(), 0.3f + (o->l - 0.6f) * uni(), 1.1f}; d = dist(o->me, o->goal); }
             o->me.x += (o->goal.x - o->me.x) / d * go; o->me.y += (o->goal.y - o->me.y) / d * go;
         }
-        float g = echo_at(o), path = dist(o->me, o->router) + dist(o->me, o->sensor) + 2 * o->breath_m * sinf(2 * PI * o->breath_hz * o->t);
+        float g = echo_at(o), path = dist(o->me, o->router) + dist(o->me, o->sensor) + 2 * o->breath_m * chest(2 * PI * o->breath_hz * o->t) + 2 * heart_m * sinf(2 * PI * heart_hz * o->t);
         float arm = dist(o->me, o->router) + dist(o->me, o->sensor) + o->arm * sinf(2 * PI * 0.7f * o->t) * sinf(2 * PI * 0.13f * o->t);
         /* Legs and arms swing about the body, up to twice as fast as it goes */
         float limb[4]; int limbs = 0;

@@ -48,7 +48,7 @@ def status():
     moving = max(tr[-12:]) >= 50
     cal = 0 < t - S["cal"] < 12
     act, breaths, echo, speed = (0, 0, 0, 0) if cal else person(t)
-    return dict(id="A1B2", version="1.0.2", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
+    return dict(id="A1B2", version="1.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
                 motion_s=int(max(0, (t - T0) % 40 - 26)) + 1 if moving else 0, armed=S["armed"], arm_in=max(0, int(S["arm_at"] - t)) if S["armed"] else 0,
                 snooze=max(0, int(S["snooze"] - t)), calibrating=cal, cal_pct=int((t - S["cal"]) * 8) if cal else 100, cal_noisy=False, level=tr[-1], sensitivity=S["sens"],
                 pps=48, rssi=-55, channel=6, buzzer=True, tracking=max(0, int(S["track"] - t)), sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
@@ -98,7 +98,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/hello":
-            return self.out(200, dict(app="prowler", id="A1B2", version="1.0.2", boot=BOOT))
+            return self.out(200, dict(app="prowler", id="A1B2", version="1.0", boot=BOOT))
         n = self.ok()
         if not n:
             return

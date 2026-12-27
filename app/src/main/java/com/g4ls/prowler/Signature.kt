@@ -25,7 +25,7 @@ fun BrandSignature(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(16.dp))
         Wordmark()
         Spacer(Modifier.height(6.dp))
-        Text("Version ${BuildConfig.VERSION_NAME}", color = Text3, fontSize = 11.sp, style = Num)
+        Text("Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}", color = Text3, fontSize = 11.sp, style = Num)
         Spacer(Modifier.height(4.dp))
         Text("© 2026 g4ls corp. All rights reserved.", color = Text3, fontSize = 11.sp)
     }
