@@ -408,7 +408,7 @@ fun SensorScreen(s: UiState) {
 
 /** A setting with its control under the text, lined up with the rows around it. */
 @Composable
-private fun OptionRow(icon: ImageVector, title: String, sub: String? = null, value: String = "", control: @Composable () -> Unit) {
+internal fun OptionRow(icon: ImageVector, title: String, sub: String? = null, value: String = "", control: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
         IconChip(icon, 36.dp, AccentText)
         Spacer(Modifier.width(14.dp))

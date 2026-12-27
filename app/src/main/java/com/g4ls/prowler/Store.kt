@@ -45,6 +45,10 @@ class Store(context: Context) {
     var armed: Boolean
         get() = prefs.getBoolean("armed", false)
         set(v) = prefs.edit().putBoolean("armed", v).apply()
+    /** How the figure rests, a name of Rest. */
+    var rest: String
+        get() = prefs.getString("rest", "").orEmpty()
+        set(v) = prefs.edit().putString("rest", v).apply()
     /** Size of the room and where router and sensor stand, see Room.text. */
     var room: String
         get() = prefs.getString("room", "").orEmpty()

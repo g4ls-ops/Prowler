@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -31,6 +32,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -43,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -199,22 +203,28 @@ private fun Person(room: Room, yaw: Float) {
     val step by beat(when (act) { Activity.FAST -> 1.35f; Activity.WALK -> 0.85f; Activity.SMALL -> 0.5f; else -> 0f })
     val breath by beat((Link.status?.breaths ?: 0).takeIf { it > 0 }?.let { it / 60f } ?: 0.25f)
     val (spot, ring) = remember(room) { Waves.stand(room) }
+    val rest = Look.rest
     val words = t(act.label)
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = words }) {
         val cam = Camera(room, yaw, VIEW_PITCH, size.width, size.height)
         // The ring stays on the floor of the room; beyond the walls it would promise too much
         val around = List(60) { i -> val g = (2 * PI * i / 60).toFloat(); P3((spot.x + ring * cos(g)).coerceIn(0f, room.w), (spot.y + ring * sin(g)).coerceIn(0f, room.l), 0f) }
         drawPath(loop(cam, around), Color.White.copy(alpha = 0.55f * there), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))))
-        val body = Figure.pose(act, step, 0.5f - 0.5f * cos((2 * PI * breath).toFloat()))
-        val facing = kotlin.math.atan2(room.sensor.y - room.router.y, room.sensor.x - room.router.x) - 1.2f // half towards the viewer, before the room is turned
+        val body = Figure.pose(act, step, 0.5f - 0.5f * cos((2 * PI * breath).toFloat()), rest)
+        // Half towards the viewer before the room is turned; somebody in bed lies across the picture
+        val link = kotlin.math.atan2(room.sensor.y - room.router.y, room.sensor.x - room.router.x)
+        val facing = if (body.seat.isNotEmpty() && rest == Rest.LYING) link - 0.15f else link - 1.2f
         fun on(p: P3) = at(cam, Figure.place(p, spot.x, spot.y, facing))
-        fun line(points: List<P3>, closed: Boolean) = Path().apply {
-            points.forEachIndexed { i, p -> on(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-            if (closed) close()
-        }
-        val glow = lerp(AccentText, Color.White, if (act == Activity.FAST) 0.35f else 0.1f)
-        for (l in body.skin) { val p = line(l, true); drawPath(p, Accent.copy(alpha = 0.07f * there)); drawPath(p, glow.copy(alpha = 0.42f * there), style = Stroke(0.7.dp.toPx())) }
-        for (l in body.bones) drawPath(line(l, false), Color.White.copy(alpha = 0.88f * there), style = Stroke(0.9.dp.toPx()))
+        fun line(points: List<P3>) = Path().apply { points.forEachIndexed { i, p -> on(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
+        for (l in body.seat) drawPath(line(l), AccentText.copy(alpha = 0.55f * there), style = Stroke(1.dp.toPx()))
+        val head = on(body.head)
+        val round = (on(body.head + P3(0f, 0f, Figure.HEAD)) - head).getDistance().coerceAtLeast(3.dp.toPx())
+        fun bar(width: Dp) = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val bars = body.bars.map { line(it) }
+        for (b in bars) drawPath(b, Accent.copy(alpha = 0.30f * there), style = bar(9.dp))
+        drawCircle(Accent.copy(alpha = 0.30f * there), round + 3.5.dp.toPx(), head)
+        for (b in bars) drawPath(b, Color.White.copy(alpha = there), style = bar(3.2.dp))
+        drawCircle(Color.White.copy(alpha = there), round, head)
     }
 }
 
@@ -419,6 +429,14 @@ fun SpaceScreen(s: UiState) {
                 Tile(t("Speed"), if (st != null && st.speed > 0) "≥ " + speed(st.speed) else "–", Modifier.weight(1f))
                 Tile(t("Breaths a minute"), if (st != null && st.breaths > 0) "± ${st.breaths}" else "–", Modifier.weight(1f))
                 Tile(t("Echo"), if (st != null && st.echo > 0) "${(st.echo / 10f).roundToInt()}%" else "–", Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Panel(padding = 0.dp) {
+                OptionRow(Icons.Rounded.Bed, "Someone who is still", "One sensor cannot tell a posture. Choose what fits this room") {
+                    Row(Modifier.padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (r in Rest.entries) ToggleChip(t(r.label), Look.rest == r) { Look.rest = r; Link.store.rest = r.name }
+                    }
+                }
             }
             Caption("The figure shows what somebody does, not where or who. One sensor cannot tell the place, only that it is inside the ring. Speed and breathing are estimates, not for medical use; a slow fan can look like breathing.")
         }

@@ -32,6 +32,8 @@ On the OUI-SPY, **Signal beeps** (in the app and the bot) helps to find a good p
 
 Open **Space** in the app to see the room in 3D. When the sensor notices somebody, a figure shows what they do: still, small movements, walking or moving fast, with the least speed that fits and, when it is quiet enough, an estimate of the breathing rate. Below it are the speed of the movement over the last half minute, how well each part of the room is seen, where the sensor would see most, and the signal on every subcarrier.
 
+It is a stick figure. Somebody who is still is drawn lying, sitting or standing, as you choose for the room: one sensor cannot tell a posture.
+
 The figure stands in the middle of a ring. It does not show where the person is: with one sensor the strength of the echo says nothing useful about that (in simulated rooms it is no better than always guessing the middle).
 
 The board learns the room by itself after its first connection. Calibrate again after moving the board, the router or large furniture.

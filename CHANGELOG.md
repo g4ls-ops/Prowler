@@ -1,5 +1,9 @@
 # Changelog
 
+## App 1.0.1
+
+- The person is a stick figure. Somebody who is still lies on a bed, sits or stands, as chosen on the Space page. The firmware stays at 1.0.
+
 ## 1.0
 
 The first release. Test builds before it were numbered 1.0.0 to 1.1.1; the numbers start over here.

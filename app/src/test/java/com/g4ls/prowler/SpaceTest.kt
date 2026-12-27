@@ -69,12 +69,15 @@ class SpaceTest {
     }
 
     @Test fun theFigureHasTheSizeOfAPerson() {
-        for (a in Activity.entries) for (i in 0..20) {
-            val f = Figure.pose(a, i / 20f, i / 20f)
-            for (p in (f.skin + f.bones).flatten()) assertTrue("$a $i $p", p.x in -0.5f..0.5f && p.y in -1f..1f && p.z in -0.12f..1.85f)
+        for (a in Activity.entries) for (rest in Rest.entries) for (i in 0..20) {
+            val f = Figure.pose(a, i / 20f, i / 20f, rest)
+            for (p in f.bars.flatten() + f.head + f.seat.flatten()) assertTrue("$a $rest $i $p", p.x in -0.5f..0.5f && p.y in -1.05f..1.05f && p.z in -0.1f..1.8f)
         }
-        val still = Figure.pose(Activity.STILL, 0f, 0f).skin.flatten()
-        assertEquals(1.73f, still.maxOf { it.z }, 0.05f); assertEquals(0f, still.minOf { it.z }, 0.08f)
+        fun still(r: Rest) = Figure.pose(Activity.STILL, 0f, 0f, r)
+        assertEquals(1.72f, still(Rest.STANDING).head.z + Figure.HEAD, 0.05f)
+        assertTrue(still(Rest.LYING).bars.flatten().all { it.z < 0.6f }) // flat on the bed
+        assertTrue(still(Rest.SITTING).head.z in 1.0f..1.4f)
+        assertEquals(Rest.LYING, Rest.of("")); assertEquals(Rest.SITTING, Rest.of("SITTING"))
         assertEquals(P3(1f, 2f + Figure.SIZE, 0f).y, Figure.place(P3(0f, 1f, 0f), 1f, 2f, (Math.PI / 2).toFloat()).y, 1e-4f)
     }
 

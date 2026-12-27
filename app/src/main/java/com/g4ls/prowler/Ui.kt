@@ -72,9 +72,11 @@ val PrimaryBrush = Brush.verticalGradient(listOf(Color(0xFFF23A4C), Color(0xFFCC
 object Look {
     var lang by mutableStateOf("")
     var cardT by mutableIntStateOf(15)
+    var rest by mutableStateOf(Rest.LYING)
     fun load(store: Store) {
         lang = store.lang
         cardT = store.cardT
+        rest = Rest.of(store.rest)
         I18n.isId = { when (lang) { "id" -> true; "en" -> false; else -> I18n.phone } }
     }
 }
