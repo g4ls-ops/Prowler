@@ -207,6 +207,13 @@ static esp_err_t get_spectrum(httpd_req_t *r)
         cJSON_AddStringToObject(o, "fast", text);
         cJSON_AddItemToArray(a, o);
     }
+    sense_debug_t d;
+    frames_t f;
+    sense_debug(&d);
+    sense_frames(&f);
+    const float v[] = {d.score, d.base, d.limit, d.level[0], d.level[1], d.level_base, (float)d.which, d.quiet, d.level_quiet[0], d.level_quiet[1], d.speed_now, (float)d.calm_n,
+        (float)f.router, (float)f.ack, (float)f.other, (float)f.feed};
+    cJSON_AddItemToObject(j, "debug", cJSON_CreateFloatArray(v, sizeof(v) / sizeof(v[0])));
     return answer(r, j, nr);
 }
 

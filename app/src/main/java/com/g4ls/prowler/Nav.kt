@@ -40,6 +40,7 @@ class UiState(val scope: CoroutineScope, val host: Host) {
     var tab by mutableStateOf(Tab.HOME)
     var setup by mutableStateOf(false)
     var space by mutableStateOf(false)
+    var log by mutableStateOf(false)
     var toast by mutableStateOf("")
     var sheet by mutableStateOf<SheetModel?>(null)
 
@@ -61,14 +62,15 @@ fun ProwlerApp(host: Host) {
         }
     }
     LaunchedEffect(s.toast) { if (s.toast.isNotEmpty()) { delay(1500L + s.toast.length * 45L); s.toast = "" } }
-    BackHandler(s.sheet != null || (s.setup && Link.paired) || s.space || s.tab != Tab.HOME) {
-        when { s.sheet != null -> s.sheet = null; s.setup -> s.setup = false; s.space -> s.space = false; else -> s.tab = Tab.HOME }
+    BackHandler(s.sheet != null || (s.setup && Link.paired) || s.space || s.log || s.tab != Tab.HOME) {
+        when { s.sheet != null -> s.sheet = null; s.setup -> s.setup = false; s.space -> s.space = false; s.log -> s.log = false; else -> s.tab = Tab.HOME }
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Ambient(color = if (Link.status?.motion == true) Accent else Accent.copy(alpha = 0.6f))
         if (s.setup || !Link.paired) SetupScreen(s)
         else if (s.space) SpaceScreen(s)
+        else if (s.log) LogScreen(s)
         else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 Crossfade(s.tab, animationSpec = if (LocalAnimations.current) tween(180) else snap(), label = "tab") { tab ->

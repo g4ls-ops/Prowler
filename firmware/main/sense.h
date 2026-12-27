@@ -43,6 +43,17 @@ typedef struct {
 typedef struct { int router, ack, other, feed; } frames_t;
 void sense_frames(frames_t *out);
 
+/** Numbers behind the verdicts, for a debug log. */
+typedef struct {
+    float score, base, limit;          /* shape of the signal */
+    float level[MOTION_LEVELS], level_base; /* its strength */
+    int which;                         /* the level in use, -1 = none */
+    float quiet, level_quiet[MOTION_LEVELS]; /* what the quiet room looks like to the speed estimate */
+    float speed_now;                   /* m/s, one evaluation */
+    int calm_n;
+} sense_debug_t;
+void sense_debug(sense_debug_t *out);
+
 void sense_start(void);
 /** Rows newer than `since`, oldest first. Rows are only made while somebody keeps asking. */
 int sense_spectrum(uint32_t since, spectrum_row_t out[SPECTRUM_ROWS]);

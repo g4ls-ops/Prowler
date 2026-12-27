@@ -292,6 +292,9 @@ static void start_over(void)
     memset(&s_lev, 0, sizeof(s_lev));
 }
 
+static sense_debug_t s_dbg;
+void sense_debug(sense_debug_t *out) { LOCK(); *out = s_dbg; UNLOCK(); }
+
 static void sense_task(void *arg)
 {
     (void)arg;
@@ -397,6 +400,9 @@ static void sense_task(void *arg)
         S.breaths = ready ? body->breaths : 0;
         S.echo = (int)(fminf(body->echo, 2.f) * 1000.f);
         S.speed = (int)(body->speed * 100.f);
+        s_dbg = (sense_debug_t){.score = score, .base = s_det.b.base, .limit = motion_threshold(&s_det), .level = {level[0], level[1]}, .level_base = s_det.lb.b.base,
+            .which = s_det.lb.which, .quiet = s_body.calm_var, .level_quiet = {s_body.level_var[0], s_body.level_var[1]},
+            .speed_now = s_body.speeds[(s_body.speed_at + 11) % 12], .calm_n = s_body.calm_n};
         S.sensing = ready;
         S.motion = moving;
         S.level = ready ? s_det.level : 0;

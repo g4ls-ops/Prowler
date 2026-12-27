@@ -313,8 +313,10 @@ const body_state_t *body_step(body_t *b, uint32_t ms, bool moving, bool calm)
         s->breaths = agree ? (int)lroundf(v[2]) : 0;
     }
 
+    /* Two seconds on end: legs and arms make a normal walk look fast for a moment */
+    b->fast_n = moving && s->speed >= 0.75f ? b->fast_n + 1 : 0;
     if (s->breaths) s->activity = ACT_STILL;
     else if (!moving) s->activity = ACT_NOBODY;
-    else s->activity = s->speed >= 0.64f ? ACT_FAST : s->speed >= 0.24f ? ACT_WALK : ACT_SMALL;
+    else s->activity = b->fast_n >= 8 ? ACT_FAST : s->speed >= 0.24f ? ACT_WALK : ACT_SMALL;
     return s;
 }

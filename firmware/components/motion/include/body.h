@@ -40,7 +40,7 @@ typedef struct {
     float level_var[BODY_LEVELS], level_calm[BODY_LEVELS][BODY_BINS];
     int calm_n;
     float speeds[12]; /* three seconds */
-    int speed_at, evals;
+    int speed_at, evals, fast_n;
     float found[5]; /* last breathing rates, 0 = none */
     int found_at;
     body_state_t s;

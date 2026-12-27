@@ -25,7 +25,11 @@ interface Host {
     fun phoneAlerts(on: Boolean, done: (Boolean) -> Unit)
     /** Keeps screenshots and the app switcher from showing the key while it is typed. */
     fun secure(on: Boolean)
+    /** Hands a file from the logs folder to an app the owner picks. */
+    fun share(file: java.io.File)
 }
+
+private var catching = false
 
 class MainActivity : ComponentActivity(), Host {
     private var asked: ((Boolean) -> Unit)? = null
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (!catching) { catching = true; Trail.catchCrashes(applicationContext) }
         Link.init(this)
         val still = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -60,6 +65,13 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun openLink(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: ActivityNotFoundException) {}
+    }
+
+    override fun share(file: java.io.File) {
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri(file.name, uri)
+        try { startActivity(Intent.createChooser(send, null)) } catch (_: ActivityNotFoundException) {}
     }
 
     private fun setAlerts(on: Boolean) {

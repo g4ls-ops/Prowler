@@ -477,6 +477,8 @@ fun SettingsScreen(s: UiState) {
                     }
                 }
                 Hairline()
+                RowItem(Icons.Rounded.BugReport, "Debug log", "Record a test and share it when something is wrong", chevron = true) { s.log = true }
+                Hairline()
                 RowItem(Icons.Rounded.LinkOff, "Forget this sensor", "Removes its key and history from this phone") {
                     s.sheet = SheetModel("Forget this sensor?", "To use it again you need its key from the flasher page.", "Forget") { Link.forget(); s.tab = Tab.HOME }
                 }

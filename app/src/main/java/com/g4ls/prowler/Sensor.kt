@@ -49,6 +49,9 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
     private val base: String
     private var boot = ""
     private var number = 0L
+    /** The numbers behind the last spectrum, for the debug log. */
+    var debug = ""
+        private set
 
     init {
         // Plain HTTP never leaves the home network, whatever address was typed or announced
@@ -84,6 +87,7 @@ class Sensor(host: String, private val key: String, private val open: (URL) -> H
     fun spectrum(since: Long): Pair<List<Tones>, Int> {
         val j = signed("GET", "/api/spectrum?since=$since", null)
         val a = j.getJSONArray("rows")
+        debug = j.optJSONArray("debug")?.join(",").orEmpty()
         return List(a.length()) { a.getJSONObject(it).run { Tones(getLong("tick"), Tones.bytes(getString("amp")), Tones.bytes(getString("dev")), if (has("fast")) Tones.bytes(getString("fast"), Tones.BINS) else IntArray(Tones.BINS)) } } to j.getInt("mhz")
     }
 

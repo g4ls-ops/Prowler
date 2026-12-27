@@ -191,6 +191,7 @@ object Link {
             try {
                 val (rows, mhz) = s.spectrum(old.lastOrNull()?.tick ?: 0)
                 spectrum = (old + rows).takeLast(120)
+                Trail.rows(rows, s.debug)
                 if (mhz > 0) spectrumMhz = mhz
                 oldFirmware = false
             } catch (e: TooOld) {
@@ -220,10 +221,12 @@ object Link {
                 took(ask(s))
             } catch (e: WrongKey) {
                 reach = Reach.WRONG_KEY
+                Trail.note("the key does not match")
                 null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) { // no Wi-Fi, no answer, or an answer that makes no sense
+                Trail.note("no answer: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
                 sensor = null
                 if (++fails >= 2) { reach = Reach.AWAY; status = null; trace = emptyList() }
                 search()
@@ -242,7 +245,12 @@ object Link {
     }
 
     /** Takes in a status and copies new movements. */
-    private fun took(st: Status): Status {
+    private val pace = Pace()
+
+    private fun took(said: Status): Status {
+        val st = said.copy(activity = pace.judge(said.activity, said.speed, store.fastFrom, said.ticks))
+        Trail.status(said, st)
+        if (status == null) Trail.note("connected, firmware ${st.version}, up ${st.up} s")
         val fresh = (st.ticks - ticks).coerceIn(0, st.trace.size.toLong()).toInt()
         trace = if (st.ticks < ticks || fresh == st.trace.size) st.trace else (trace + st.trace.takeLast(fresh)).takeLast(240)
         ticks = st.ticks

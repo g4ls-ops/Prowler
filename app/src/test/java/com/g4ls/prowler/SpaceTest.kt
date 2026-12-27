@@ -81,6 +81,20 @@ class SpaceTest {
         assertEquals(P3(1f, 2f + Figure.SIZE, 0f).y, Figure.place(P3(0f, 1f, 0f), 1f, 2f, (Math.PI / 2).toFloat()).y, 1e-4f)
     }
 
+    @Test fun aNormalWalkIsNotFast() {
+        fun run(vararg v: Int, limit: Int = Pace.LIMIT) = Pace().let { p -> v.mapIndexed { i, s -> p.judge(Activity.FAST, s, limit, 100L + i * 4) }.last() }
+        assertEquals(Activity.WALK, run(60, 90, 65, 58, 70)) // one fast second
+        assertEquals(Activity.FAST, run(60, 90, 85, 88))
+        assertEquals(Activity.WALK, run(90, 88)) // not long enough yet
+        assertEquals(Activity.WALK, run(84, 84, 84, 84, limit = 92))
+        val p = Pace()
+        for (i in 0 until 3) assertEquals(Activity.WALK, p.judge(Activity.FAST, 95, 75, 50L)) // the same second asked three times
+        assertEquals(Activity.NOBODY, p.judge(Activity.NOBODY, 0, 75, 54L))
+        assertEquals(null, Pace.learn(listOf(50, 60)))
+        assertEquals(78, Pace.learn(listOf(50, 55, 60, 62, 65, 58, 70, 49, 61, 66)))
+        assertEquals(96, Pace.learn(List(12) { 98 }))
+    }
+
     @Test fun readsSpectrumRows() {
         assertEquals(listOf(0, 16, 255), Tones.bytes("0010ff", 3).toList())
         val b = Tones.bytes((0 until 53).joinToString("") { "%02x".format(it * 4) })

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bed
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -439,6 +440,28 @@ fun SpaceScreen(s: UiState) {
                 OptionRow(Icons.Rounded.Bed, "Someone who is still", "One sensor cannot tell a posture. Choose what fits this room") {
                     Row(Modifier.padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (r in Rest.entries) ToggleChip(t(r.label), Look.rest == r) { Look.rest = r; Link.store.rest = r.name }
+                    }
+                }
+                Hairline()
+                var left by remember { mutableIntStateOf(0) }
+                var limit by remember { mutableIntStateOf(Link.store.fastFrom) }
+                OptionRow(Icons.Rounded.DirectionsWalk, "Your normal walk", "If walking shows as moving fast, teach the app your pace: tap, then walk about normally for 15 seconds", "≤ " + speed(limit)) {
+                    Row(Modifier.padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ToggleChip(if (left > 0) t("Walk now") + " · $left" else t("Learn my walk"), left > 0) {
+                            if (left == 0) s.scope.launch {
+                                val speeds = ArrayList<Int>()
+                                for (i in 15 downTo 1) {
+                                    left = i
+                                    delay(1000)
+                                    Link.status?.let { if (it.activity.ordinal >= Activity.WALK.ordinal && it.speed > 0) speeds += it.speed }
+                                }
+                                left = 0
+                                val l = Pace.learn(speeds)
+                                if (l == null) s.toast = "Too little walking noticed. Try again closer to the line between router and sensor."
+                                else { Link.store.fastFrom = l; limit = l; s.toast = "Learned your walk" }
+                            }
+                        }
+                        if (left == 0 && limit != Pace.LIMIT) ToggleChip(t("Reset"), false) { limit = Pace.LIMIT; Link.store.fastFrom = limit }
                     }
                 }
             }

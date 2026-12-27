@@ -16,6 +16,30 @@ enum class Activity(val label: String) {
     companion object { fun of(n: Int) = entries.getOrElse(n) { NOBODY } }
 }
 
+/**
+ * Tells walking from hurrying. The sensor's speed says only so much: legs and arms move faster than the body, and a second alone jumps
+ * about. So it takes three of the last four seconds above a limit, which can be learned from the owner's normal walk.
+ */
+class Pace {
+    private val last = ArrayDeque<Int>()
+    private var tick = 0L
+
+    /** speed and limit in cm/s; tick: the sensor's clock, four a second. */
+    fun judge(a: Activity, speed: Int, limit: Int, now: Long): Activity {
+        if (a != Activity.WALK && a != Activity.FAST || now < tick || now - tick > 24) last.clear()
+        if (a != Activity.WALK && a != Activity.FAST) { tick = now; return a }
+        if (now - tick >= 3 || last.isEmpty()) { last.addLast(speed); tick = now } // one a second, however often it is asked
+        while (last.size > 4) last.removeFirst()
+        return if (last.count { it >= limit } >= 3) Activity.FAST else Activity.WALK
+    }
+
+    companion object {
+        const val LIMIT = 75
+        /** The limit for somebody whose normal walk gave these speeds, or null when there are too few. */
+        fun learn(speeds: List<Int>): Int? = if (speeds.size < 6) null else (speeds.sorted()[speeds.size * 9 / 10] * 1.12f).toInt().coerceIn(60, 96)
+    }
+}
+
 /** How to draw somebody who is still. One sensor cannot tell a posture, so the owner chooses what fits the room. */
 enum class Rest(val label: String) {
     LYING("Lying"), SITTING("Sitting"), STANDING("Standing");

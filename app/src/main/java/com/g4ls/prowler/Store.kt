@@ -45,6 +45,10 @@ class Store(context: Context) {
     var armed: Boolean
         get() = prefs.getBoolean("armed", false)
         set(v) = prefs.edit().putBoolean("armed", v).apply()
+    /** From this speed on, in cm/s, somebody moves fast. */
+    var fastFrom: Int
+        get() = prefs.getInt("fastFrom", Pace.LIMIT)
+        set(v) = prefs.edit().putInt("fastFrom", v).apply()
     /** How the figure rests, a name of Rest. */
     var rest: String
         get() = prefs.getString("rest", "").orEmpty()

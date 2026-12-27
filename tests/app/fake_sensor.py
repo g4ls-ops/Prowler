@@ -36,8 +36,8 @@ def level(t):
 def person(t):
     """activity, breaths, echo in thousandths, cm/s: a walk, a short run, then somebody who stays"""
     k = (t - T0) % 40
-    if 25 < k < 33: return 3, 0, int(120 + 60 * math.sin(k * 1.3)), int(48 + 14 * math.sin(k * 2))
-    if 33 <= k < 38: return 4, 0, int(160 + 50 * math.sin(k * 1.7)), int(84 + 8 * math.sin(k * 2))
+    if 24 < k < 31: return 3, 0, int(120 + 60 * math.sin(k * 1.3)), int(48 + 14 * math.sin(k * 2))
+    if 31 <= k < 38: return 4, 0, int(160 + 50 * math.sin(k * 1.7)), int(91 + 5 * math.sin(k * 2))
     if 2 < k < 16: return 1, 14, 22, 0
     return 0, 0, 4, 0
 
@@ -48,7 +48,7 @@ def status():
     moving = max(tr[-12:]) >= 50
     cal = 0 < t - S["cal"] < 12
     act, breaths, echo, speed = (0, 0, 0, 0) if cal else person(t)
-    return dict(id="A1B2", version="1.0", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
+    return dict(id="A1B2", version="1.0.2", ip="10.0.2.2", ssid="Rumah", now=int(t), up=int(t - T0) + 90000, online=True, sensing=not cal, motion=moving and not cal,
                 motion_s=int(max(0, (t - T0) % 40 - 26)) + 1 if moving else 0, armed=S["armed"], arm_in=max(0, int(S["arm_at"] - t)) if S["armed"] else 0,
                 snooze=max(0, int(S["snooze"] - t)), calibrating=cal, cal_pct=int((t - S["cal"]) * 8) if cal else 100, cal_noisy=False, level=tr[-1], sensitivity=S["sens"],
                 pps=48, rssi=-55, channel=6, buzzer=True, tracking=max(0, int(S["track"] - t)), sound=S["sound"], summary=S["summary"], telegram="on", bot="prowler_home_bot", seq=EV[-1][0] if EV else 0,
@@ -68,7 +68,7 @@ def spectrum(since):
         dev = [30 + 12 * random.random() + 260 * max(0, v - .12) * math.exp(-((i - 17) / 11) ** 2) for i in range(53)]
         fast = [6 * (9 * random.random() ** 3 + (26 * math.exp(-((i - top * .55) / (top * .45)) ** 2) if act > 1 else 0) + (14 if act == 1 and i == 0 else 0)) for i in range(32)]
         rows.append(dict(tick=k, fast="".join("%02x" % min(252, int(d)) for d in fast), amp="".join("%02x" % min(255, int(a)) for a in amp), dev="".join("%02x" % min(255, int(d)) for d in dev)))
-    return dict(mhz=2437, rows=rows)
+    return dict(mhz=2437, rows=rows, debug=[0.021, 0.018, 0.031, 0.04, 0.05, 0.03, 0, 0.0004, 0.001, 0.003, 0.41, 88, 0, 41, 8, 0])
 
 
 def sign(method, path, n, body):
@@ -98,7 +98,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/hello":
-            return self.out(200, dict(app="prowler", id="A1B2", version="1.0", boot=BOOT))
+            return self.out(200, dict(app="prowler", id="A1B2", version="1.0.2", boot=BOOT))
         n = self.ok()
         if not n:
             return

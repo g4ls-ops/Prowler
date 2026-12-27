@@ -67,6 +67,16 @@ static const body_state_t *quarter(world_t *o, bool present, bool still)
         }
         float g = echo_at(o), path = dist(o->me, o->router) + dist(o->me, o->sensor) + 2 * o->breath_m * sinf(2 * PI * o->breath_hz * o->t);
         float arm = dist(o->me, o->router) + dist(o->me, o->sensor) + o->arm * sinf(2 * PI * 0.7f * o->t) * sinf(2 * PI * 0.13f * o->t);
+        /* Legs and arms swing about the body, up to twice as fast as it goes */
+        float limb[4]; int limbs = 0;
+        if (!still && o->speed > 0) {
+            float d = fmaxf(0.1f, dist(o->me, o->goal)), ux = (o->goal.x - o->me.x) / d, uy = (o->goal.y - o->me.y) / d, pace = 0.45f + 0.35f * o->speed;
+            for (; limbs < 4; limbs++) {
+                float q = (limbs < 2 ? 0.24f : 0.17f) * fminf(1.4f, 0.6f + 0.33f * o->speed) * sinf(2 * PI * pace * o->t + (limbs % 3 ? PI : 0));
+                p3 at = {o->me.x + ux * q, o->me.y + uy * q, limbs < 2 ? 0.5f : 1.1f};
+                limb[limbs] = dist(at, o->router) + dist(at, o->sensor);
+            }
+        }
         int step = (int)(6 * uni()); float gain = 14 * powf(10, (float)step / 20), noise = powf(10, -o->snr / 20);
         bool bad = uni() < 0.01f;
         if (o->t > o->power_at) { o->power = uni() * 4; o->power_at = o->t + 15 + 60 * uni(); }
@@ -81,6 +91,7 @@ static const body_state_t *quarter(world_t *o, bool present, bool still)
             ss += cabsf(h) * cabsf(h) / 52;
             if (present) {
                 h += g * cexpf(-I * wave(k) * path) + (o->arm > 0 ? 0.4f * g * cexpf(-I * wave(k) * arm) : 0);
+                for (int j = 0; j < limbs; j++) h += (j < 2 ? 0.40f : 0.20f) * g * cexpf(-I * wave(k) * limb[j]);
                 for (int j = 0; j < 4; j++) h += g * WALL * near / far[j] * cexpf(-I * wave(k) * (path - near + far[j]));
             }
             h = (h + noise * (gauss() + I * gauss()) * 0.707f);
@@ -125,7 +136,7 @@ int main(int argc, char **argv)
         for (int kind = 0; kind < 5; kind++) {
             rs = 7777ull + (unsigned)(q * 5 + kind) * 104729ull; for (int i = 0; i < 9; i++) uni();
             new_world(&o); learn(&o);
-            o.speed = kind == 3 ? 0.6f + 0.7f * uni() : kind == 4 ? 2.0f + 1.2f * uni() : 0;
+            o.speed = kind == 3 ? 0.8f + 0.7f * uni() : kind == 4 ? 2.2f + 1.3f * uni() : 0;
             o.arm = kind == 2 ? 0.05f + 0.06f * uni() : 0;
             if (trail && kind == 3) fprintf(trail, "room %.3f %.3f %.3f %.3f %.3f %.3f\n", o.w, o.l, o.router.x, o.router.y, o.sensor.x, o.sensor.y);
             int secs = kind < 2 ? 60 : 20;
@@ -158,8 +169,8 @@ int main(int argc, char **argv)
         #define SHARE(k, a) (100.f * (float)seen[k][a] / (float)total[k])
         CHECK(alarms == 0, "%d false alarms", alarms);
         CHECK(SHARE(3, ACT_NOBODY) < 12, "a walk is missed too often");
-        CHECK(SHARE(3, ACT_FAST) < 12, "a walk looks like a run");
-        CHECK(SHARE(4, ACT_FAST) > 65, "a run looks like a walk");
+        CHECK(SHARE(3, ACT_FAST) < 5, "a walk looks like a run"); /* worse than the other way round */
+        CHECK(SHARE(4, ACT_FAST) > 30, "a run looks like a walk");
         CHECK(SHARE(0, ACT_NOBODY) > 99, "ghosts");
         CHECK(breath_ok > breath_n * 6 / 10 && breath_wrong < breath_n / 50, "breathing");
         CHECK(ratio[nr / 2] > 0.7f && ratio[nr / 2] < 1.4f, "echo strength");

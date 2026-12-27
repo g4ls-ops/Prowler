@@ -2,6 +2,8 @@
 
 ## App 1.0.2
 
+- A normal walk no longer shows as moving fast: the limit is higher, the speed has to last, and **Your normal walk** on the Space page learns the owner's pace. The firmware uses the higher limit too, for the bot (1.0.2, optional).
+- **Debug log** in Settings: a guided test of two minutes, or a free recording, in a file to share. It holds no key, bot, network name or address.
 - Walking and moving fast look clearly different: somebody fast is amber, leans forward and leaves streaks.
 
 ## App 1.0.1
