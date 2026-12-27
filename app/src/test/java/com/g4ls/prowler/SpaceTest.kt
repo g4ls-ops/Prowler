@@ -71,7 +71,7 @@ class SpaceTest {
     @Test fun theFigureHasTheSizeOfAPerson() {
         for (a in Activity.entries) for (rest in Rest.entries) for (i in 0..20) {
             val f = Figure.pose(a, i / 20f, i / 20f, rest)
-            for (p in f.bars.flatten() + f.head + f.seat.flatten()) assertTrue("$a $rest $i $p", p.x in -0.5f..0.5f && p.y in -1.05f..1.05f && p.z in -0.1f..1.8f)
+            for (p in f.bars.flatten() + f.head + f.seat.flatten() + f.trail.flatten()) assertTrue("$a $rest $i $p", p.x in -0.5f..0.5f && p.y in -1.05f..1.05f && p.z in -0.1f..1.8f)
         }
         fun still(r: Rest) = Figure.pose(Activity.STILL, 0f, 0f, r)
         assertEquals(1.72f, still(Rest.STANDING).head.z + Figure.HEAD, 0.05f)

@@ -129,7 +129,7 @@ find("Walking", 60)
 time.sleep(3) # long enough for the figure to appear and the first bars of the speed chart
 shot("2-space")
 find("Moving fast", 60)
-shot("2-space-fast")
+shot("2-space-fast") # amber, with streaks
 scroll_to("The last half minute, now on the right. Higher is faster, brighter is stronger.")
 shot("2-space-speed")
 scroll_to("Find the best spot")

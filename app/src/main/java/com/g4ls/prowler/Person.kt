@@ -28,8 +28,8 @@ object Figure {
     const val SIZE = 1.3f
     const val HEAD = 0.12f
 
-    /** bars: the body; head: centre of a ball of radius HEAD; seat: outline of the bed or stool under it. */
-    class Sticks(val bars: List<List<P3>>, val head: P3, val seat: List<List<P3>>)
+    /** bars: the body; head: centre of a ball of radius HEAD; seat: outline of the bed or stool under it; trail: streaks behind somebody fast. */
+    class Sticks(val bars: List<List<P3>>, val head: P3, val seat: List<List<P3>>, val trail: List<List<P3>> = emptyList())
 
     private fun bed(): List<List<P3>> {
         val top = listOf(P3(-0.42f, -1f, 0.38f), P3(0.42f, -1f, 0.38f), P3(0.42f, 1f, 0.38f), P3(-0.42f, 1f, 0.38f))
@@ -66,9 +66,9 @@ object Figure {
             return Sticks(bars, neck + P3(0f, 0.01f, 0.07f + HEAD), stool())
         }
         val turn = (2 * PI * step).toFloat()
-        val swing = when (activity) { Activity.WALK -> 0.42f; Activity.FAST -> 0.80f; else -> 0f }
-        val lean = when (activity) { Activity.WALK -> 0.05f; Activity.FAST -> 0.20f; else -> 0f }
-        val bob = if (swing > 0f) 0.02f * cos(2 * turn) * (swing / 0.42f) else 0f
+        val swing = when (activity) { Activity.WALK -> 0.34f; Activity.FAST -> 0.95f; else -> 0f }
+        val lean = when (activity) { Activity.WALK -> 0.02f; Activity.FAST -> 0.38f; else -> 0f }
+        val bob = when (activity) { Activity.WALK -> 0.015f * cos(2 * turn); Activity.FAST -> 0.05f + 0.05f * cos(2 * turn); else -> 0f }
         fun up(z: Float, y: Float = 0f) = P3(0f, y + lean * (z - 0.88f), z + bob)
         val hip = up(0.88f)
         val neck = up(1.40f + if (activity == Activity.STILL) 0.012f * breath else 0f)
@@ -83,11 +83,15 @@ object Figure {
             // The arm on this side swings with the other leg
             val waving = activity == Activity.SMALL && side < 0
             val wave = if (waving) 1.1f + 0.35f * sin(turn) else -a * 0.9f
-            val fold = when (activity) { Activity.FAST -> 1.4f; Activity.WALK -> 0.35f; Activity.SMALL -> if (waving) 1.0f + 0.5f * cos(turn) else 0.1f; else -> 0.1f }
+            val fold = when (activity) { Activity.FAST -> 1.6f; Activity.WALK -> 0.2f; Activity.SMALL -> if (waving) 1.0f + 0.5f * cos(turn) else 0.1f; else -> 0.1f }
             val elbow = neck + P3(side * 0.17f, 0.27f * sin(wave), -0.27f * cos(wave))
             bars += listOf(neck, elbow, elbow + P3(side * 0.05f, 0.27f * sin(wave + fold), -0.27f * cos(wave + fold)))
         }
-        return Sticks(bars, top + P3(0f, lean * HEAD, HEAD), emptyList())
+        val trail = if (activity != Activity.FAST) emptyList() else listOf(1.45f to 0.10f, 1.15f to 0f, 0.80f to 0.06f).mapIndexed { i, (z, back) ->
+            val flicker = 0.10f * sin(turn * 2 + i * 2f)
+            listOf(P3(0f, -0.38f - back, z), P3(0f, -0.82f - back + flicker, z))
+        }
+        return Sticks(bars, top + P3(0f, lean * HEAD, HEAD), emptyList(), trail)
     }
 
     /** Puts a point of the body on the floor of the room. heading: the way it faces, 0 = along x. */

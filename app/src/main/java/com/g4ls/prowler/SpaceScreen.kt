@@ -200,7 +200,7 @@ private fun Person(room: Room, yaw: Float) {
     var act by remember { mutableStateOf(now) }
     if (now != Activity.NOBODY && act != now) act = now // keeps its pose while it fades out
     if (there <= 0.01f) return
-    val step by beat(when (act) { Activity.FAST -> 1.35f; Activity.WALK -> 0.85f; Activity.SMALL -> 0.5f; else -> 0f })
+    val step by beat(when (act) { Activity.FAST -> 1.9f; Activity.WALK -> 0.75f; Activity.SMALL -> 0.5f; else -> 0f })
     val breath by beat((Link.status?.breaths ?: 0).takeIf { it > 0 }?.let { it / 60f } ?: 0.25f)
     val (spot, ring) = remember(room) { Waves.stand(room) }
     val rest = Look.rest
@@ -221,10 +221,14 @@ private fun Person(room: Room, yaw: Float) {
         val round = (on(body.head + P3(0f, 0f, Figure.HEAD)) - head).getDistance().coerceAtLeast(3.dp.toPx())
         fun bar(width: Dp) = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val bars = body.bars.map { line(it) }
-        for (b in bars) drawPath(b, Accent.copy(alpha = 0.30f * there), style = bar(9.dp))
-        drawCircle(Accent.copy(alpha = 0.30f * there), round + 3.5.dp.toPx(), head)
-        for (b in bars) drawPath(b, Color.White.copy(alpha = there), style = bar(3.2.dp))
-        drawCircle(Color.White.copy(alpha = there), round, head)
+        val hot = act == Activity.FAST
+        val glow = if (hot) Amber.copy(alpha = 0.40f * there) else Accent.copy(alpha = 0.30f * there)
+        val ink = (if (hot) Amber else Color.White).copy(alpha = there)
+        for (l in body.trail) drawPath(line(l), Amber.copy(alpha = 0.65f * there), style = bar(2.dp))
+        for (b in bars) drawPath(b, glow, style = bar(9.dp))
+        drawCircle(glow, round + 3.5.dp.toPx(), head)
+        for (b in bars) drawPath(b, ink, style = bar(3.2.dp))
+        drawCircle(ink, round, head)
     }
 }
 
@@ -404,7 +408,7 @@ fun SpaceScreen(s: UiState) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                     val st = Link.status
                     Text(t(when { st == null -> "No live view"; st.old -> "New firmware needed"; else -> st.activity.label }),
-                        color = if (st != null && st.activity != Activity.NOBODY) AccentText else Text1, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        color = when (st?.activity) { null, Activity.NOBODY -> Text1; Activity.FAST -> Amber; else -> AccentText }, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(2.dp))
                     Text(when {
                         st == null -> t("Connect to the sensor's Wi-Fi to see this.")

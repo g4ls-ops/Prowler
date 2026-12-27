@@ -1,5 +1,9 @@
 # Changelog
 
+## App 1.0.2
+
+- Walking and moving fast look clearly different: somebody fast is amber, leans forward and leaves streaks.
+
 ## App 1.0.1
 
 - The person is a stick figure. Somebody who is still lies on a bed, sits or stands, as chosen on the Space page. The firmware stays at 1.0.
